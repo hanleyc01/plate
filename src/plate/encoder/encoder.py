@@ -1,5 +1,6 @@
 """Encoding parsed representations as VSAs."""
 
+import builtins
 from dataclasses import dataclass, field
 from typing import Any, Literal, assert_never
 
@@ -8,6 +9,9 @@ import numpy.typing as npt
 
 from .. import memory, syntax, vsa
 from . import vsalist as list
+
+# Tags for parts of an encoding that have no node class of their own.
+INTERNAL_TAGS = ("__parameters",)
 
 
 @dataclass
@@ -26,6 +30,11 @@ class Encoder[V: vsa.VSA[Any]]:
         use_pointers: Whether to use pointers in the list encoding, `True` or `False` (default: `True`)
         list: VSA list subtype factory.
         symbols: Codebook of predefined keywords and compiler internals.
+        integers: Codebook of the integers encoded so far.
+        integer_basis: The residue basis integers are drawn from, empty unless
+            `integer_encoding_scheme` is `residue`. Held per encoder rather than
+            taken from `TRHC.basis`, which is shared by every TRHC and so can be
+            replaced by a basis of another dimension.
     """
 
     vsa_type: type[V]
@@ -42,8 +51,22 @@ class Encoder[V: vsa.VSA[Any]]:
 
     list: list.List[V] = field(init=False)
     symbols: dict[str, V] = field(init=False)
+    integers: dict[int, V] = field(init=False)
+    integer_basis: builtins.list[npt.NDArray[np.float64]] = field(init=False)
 
     def __post_init__(self) -> None:
+        self.integers = {}
+        self.integer_basis = []
+
+        # A residue integer is drawn from a basis, one base vector per modulus,
+        # rather than built out of cells.
+        if self.integer_encoding_scheme == "residue":
+            rng = np.random.default_rng()
+            self.integer_basis = [
+                vsa.TRHC.generate_base_vector(rng, modulus, self.dim)
+                for modulus in vsa.TRHC.moduli
+            ]
+
         self.symbols = self.generate_symbols()
         if self.list_encoding_scheme == "rfp":
             self.list = list.RFP(
@@ -62,26 +85,30 @@ class Encoder[V: vsa.VSA[Any]]:
                 self.associative_memory,
                 self.use_pointers,
                 self.symbols["nil"],
+                permutation=self.permutation,
+                normalize=self.normalize,
             )
 
     def generate_symbols(self) -> dict[str, V]:
         """Generate vector symbols for pre-defined keywords and internals"""
-        kws = syntax.KEYWORDS + syntax.OPERATORS
+        # The source text a program can write, then one tag per node class.
+        names = syntax.KEYWORDS + syntax.OPERATORS + syntax.CONSTANTS
+        names = names + tuple(syntax.TAGS.values()) + INTERNAL_TAGS
         if self.list_encoding_scheme == "rfp":
-            kws = kws + ("__left", "__right")
+            names = names + ("__left", "__right")
 
         symbols: dict[str, V] = {}
-        for kw in kws:
-            # Symbols
-            symbols[kw] = self.vsa_type.new(self.dim)
-
-            # Compiler-internal Tags
-            symbols["__" + kw] = self.vsa_type.new(self.dim)
+        for name in names:
+            symbols[name] = self.vsa_type.new(self.dim)
 
         for item in symbols.values():
             _ = self.cleanup_memory.memorize(item)
 
         return symbols
+
+    def tag(self, node: syntax.Form | syntax.Program) -> V:
+        """The vector marking an encoded node with the class it came from."""
+        return self.symbols[syntax.TAGS[type(node)]]
 
     def encode_name(self, name: str) -> V:
         if name in self.symbols:
@@ -91,37 +118,121 @@ class Encoder[V: vsa.VSA[Any]]:
             self.symbols[name] = symbol
             return symbol
 
+    def encode_integer(self, value: int) -> V:
+        """Encode an integer.
+
+        If `self.integer_encoding_scheme == "list"`, then use a Peano encoding,
+        so `0 -> nil`, `1 -> list[nil]`, `2 -> list[1]`, etc. If
+        `self.integer_encoding_scheme == "residue"`, then use `TRHC.number`.
+
+        A residue number is a vector like any other, so it is carried in
+        `self.vsa_type` rather than in `TRHC`: what makes it a number is its
+        data, and the residue operations are statics over arrays.
+
+        The encoding is cached, so that two occurrences of a literal are the
+        same vector-symbol. Without the cache a Peano integer would differ
+        between occurrences, because `cons` draws a fresh pointer each time.
+
+        Args:
+            value (int): The integer to encode.
+
+        Returns:
+            The vector-symbol of `value`, memorized so that it can be
+            recovered from a noisy copy.
+
+        Raises:
+        -   ValueError: If `value` is negative under the Peano encoding, which
+            has no way to write one.
+        """
+        if value in self.integers:
+            return self.integers[value]
+
+        if self.integer_encoding_scheme == "residue":
+            number = vsa.TRHC.number(value, self.dim, self.integer_basis)
+            encoded = self.vsa_type.from_array(number.data)
+        else:
+            if value < 0:
+                raise ValueError(f"the list scheme cannot encode {value}")
+
+            # Peano: every successor is a one-element list of its predecessor.
+            encoded = self.list.nil
+            for _ in range(value):
+                encoded = self.list.from_iterable([encoded])
+
+        self.integers[value] = self.cleanup_memory.memorize(encoded)
+
+        return encoded
+
     def encode_form(self, form: syntax.Form) -> V:
+        """Encode a form into the provided VSA."""
         match form:
+            # (define name value) -> list[name, value] + __define
             case syntax.Define(name, value):
                 cell = self.list.from_iterable(
                     [self.encode_name(name), self.encode_form(value)]
                 )
-                return cell + self.symbols["__define"]
+                return cell + self.tag(form)
+            # (begin definition1 definition2 ... definitionn) -> list[definition1, definition2, ..., definitionn] + __define_block
             case syntax.DefineBlock(definitions):
-                ...
+                cells = self.list.from_iterable(
+                    self.encode_form(definition) for definition in definitions
+                )
+                return cells + self.tag(form)
+            # n -> encode_int(n) + __integer
             case syntax.Integer(value):
-                ...
+                return self.encode_integer(value) + self.tag(form)
+            # b -> if b { #t + __boolean } else { #f + __boolean }
             case syntax.Boolean(value):
-                ...
+                return self.symbols["#t" if value else "#f"] + self.tag(form)
+            # () -> nil + __nil
             case syntax.Nil():
-                ...
+                return self.list.nil + self.tag(form)
+            # name -> encode_name(name) + __variable
             case syntax.Variable(name):
-                ...
-            case syntax.Quote(datum):
-                ...
-            case syntax.Quasiquote(template):
-                ...
+                return self.encode_name(name) + self.tag(form)
+            # TODO: figure out how to do quoting
+            case syntax.Quote():
+                raise NotImplementedError(f"not yet implemented: {form}")
+            # TODO: figure out how to do quoting
+            case syntax.Quasiquote():
+                raise NotImplementedError(f"not yet implemented: {form}")
+            # (lambda (x y ...) body) -> list[list[x y ...] + __parameters, body] + __lambda
             case syntax.Lambda(parameters, body):
-                ...
+                names = self.list.from_iterable(
+                    self.encode_name(parameter) for parameter in parameters
+                )
+                cell = self.list.from_iterable(
+                    [
+                        names + self.symbols["__parameters"],
+                        self.encode_form(body),
+                    ]
+                )
+                return cell + self.tag(form)
+            # (if (test) consequent alternative) -> list[test, consequent, alternative] + __if
             case syntax.If(test, consequent, alternative):
-                ...
+                cell = self.encode_forms((test, consequent, alternative))
+                return cell + self.tag(form)
+            # (begin form1 form2 ... formn) -> list[form1, form2, ..., formn] + __sequence
             case syntax.Sequence(forms):
-                ...
+                return self.encode_forms(forms) + self.tag(form)
+            # (op arg1 arg2 ... argn) -> list[op, arg1, arg2, ..., argn] + __primitive_call
             case syntax.PrimitiveCall(op, arguments):
-                ...
+                cell = self.list.from_iterable(
+                    [
+                        self.encode_name(op),
+                        *(self.encode_form(argument) for argument in arguments),
+                    ]
+                )
+                return cell + self.tag(form)
+            # (func arg1 arg2 ... argn) -> list[func, arg1, arg2, ..., argn] + __application
             case syntax.Application(func, args):
-                ...
+                cell = self.list.from_iterable(
+                    [
+                        self.encode_form(func),
+                        *(self.encode_form(arg) for arg in args),
+                    ]
+                )
+                return cell + self.tag(form)
             case _:
                 assert_never(form)
 
@@ -129,10 +240,10 @@ class Encoder[V: vsa.VSA[Any]]:
         """Encode a sequence of forms as a list, right to left."""
         return self.list.from_iterable(self.encode_form(form) for form in forms)
 
-    # TODO: implement
     def encode(self, program: syntax.Program) -> V:
+        """Encode a whole program as a list of its forms."""
         match program:
             case syntax.Program(forms):
-                return self.encode_forms(forms)
+                return self.encode_forms(forms) + self.tag(program)
             case _:
                 assert_never(program)

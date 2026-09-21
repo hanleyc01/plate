@@ -15,6 +15,10 @@ KEYWORDS = (
 # are the `op` of a PrimitiveCall alongside the keyword primitives.
 OPERATORS = ("+", "-", "*", "/")
 
+# The BOOLEAN terminal's alternatives: the constants whose source text is a
+# fixed word. `nil` is a keyword, and INTEGER is a pattern rather than a set.
+CONSTANTS = ("#t", "#f")
+
 
 # ================= Reader datums =================
 
@@ -152,3 +156,27 @@ type Form = Definition | Expr
 @dataclass(frozen=True)
 class Program:
     forms: tuple[Form, ...]
+
+
+# ================= Tags =================
+
+# One tag per node class, naming the constructor an encoded node came from.
+# The leading `__` keeps a tag apart from anything a program can write: a WORD
+# is lowercase letters and `?`, so no source text can collide with one.
+TAGS: dict[type, str] = {
+    Integer: "__integer",
+    Boolean: "__boolean",
+    Nil: "__nil",
+    Variable: "__variable",
+    Quote: "__quote",
+    Unquote: "__unquote",
+    Quasiquote: "__quasiquote",
+    Lambda: "__lambda",
+    If: "__if",
+    Sequence: "__sequence",
+    PrimitiveCall: "__primitive_call",
+    Application: "__application",
+    Define: "__define",
+    DefineBlock: "__define_block",
+    Program: "__program",
+}
