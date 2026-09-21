@@ -1,0 +1,151 @@
+---
+title: "Pointers and normalization in VSA lists"
+format: html
+jupyter: python3
+---
+
+Both list encodings in `plate.encoder.vsalist` degrade with depth, for
+different reasons. This compares every combination of encoding
+(`Kanerva`/`RFP`), tail addressing (pointer/literal), and cell normalization.
+
+Throughout, $D = 512$, vectors are unitary `HRR`s, and every configuration gets
+fresh memories.
+
+Render with `uv run quarto render docs/pointers-and-normalization.qmd`, which
+runs the chunks against the project environment, where `plate` is installed.
+
+```{python}
+#| label: setup
+import numpy as np
+from plate.encoder.vsalist import RFP, Kanerva
+from plate.memory import VSACleanup, noise_threshold
+from plate.vsa import HRR
+
+D, SEED = 512, 0
+sim = HRR.similarity
+
+
+def normalized(cls):
+    """`cls` with every constructed cell rescaled to unit length."""
+    class Normalized(cls):
+        def _cell(self, data):
+            norm = float(np.linalg.norm(data))
+            return super()._cell(data if norm == 0.0 else data / norm)
+    Normalized.__name__ = cls.__name__
+    return Normalized
+
+
+def build(cls, pointers, normalize):
+    np.random.seed(SEED)
+    cls = normalized(cls) if normalize else cls
+    return cls(HRR, D, VSACleanup(HRR, D), pointers=pointers)
+
+
+CONFIGS = [
+    (cls, pointers, normalize)
+    for cls in (Kanerva, RFP)
+    for pointers in (False, True)
+    for normalize in (False, True)
+]
+
+
+def encode(lists, depth):
+    """A list of `depth` fresh elements, with the elements themselves."""
+    items = [lists.memorize(HRR.new(D)) for _ in range(depth)]
+    return lists.from_iterable(items), items
+
+
+def label(cls, pointers, normalize):
+    return (f"{cls.__name__:8s} {'pointer' if pointers else 'literal':7s} "
+            f"{'normalized' if normalize else 'as defined':10s}")
+```
+
+## Cell norm
+
+A cell holding its tail outright is longer than its parts, so the norm
+compounds with depth; `RFP` compounds fastest because binding multiplies the
+two sums. A pointer is unit length whatever it points at, so the norm settles.
+
+```{python}
+#| label: norms
+for cls, pointers, normalize in CONFIGS:
+    lists = build(cls, pointers, normalize)
+    norms = [np.linalg.norm(encode(lists, d)[0].data) for d in (1, 2, 4, 8, 16)]
+    print(label(cls, pointers, normalize), " ".join(f"{n:7.2f}" for n in norms))
+```
+
+## Recovering the head
+
+Raw `car` similarity to the true head, uncleaned, at increasing depth. The
+noise floor is `noise_threshold(512)` $= 0.177$.
+
+```{python}
+#| label: car
+for cls, pointers, normalize in CONFIGS:
+    lists = build(cls, pointers, normalize)
+    sims = []
+    for d in (1, 2, 4, 8, 16):
+        cell, items = encode(lists, d)
+        sims.append(sim(lists.car(cell, clean=False).data, items[0].data))
+    print(label(cls, pointers, normalize), " ".join(f"{s:+.3f}" for s in sims))
+```
+
+Unnormalized literal cells fade into the floor. Normalization holds the head
+steady, and so do pointers, without touching the encoding.
+
+## Round trip
+
+Exact recovery of every element, cleaning up at each step.
+
+```{python}
+#| label: roundtrip
+for cls, pointers, normalize in CONFIGS:
+    row = []
+    for d in (2, 8, 32, 128):
+        lists = build(cls, pointers, normalize)
+        cell, items = encode(lists, d)
+        got = lists.to_list(cell, limit=2 * d + 10)
+        ok = len(got) == d and all(np.allclose(g.data, i.data)
+                                   for g, i in zip(got, items))
+        row.append(f"{d}:{'ok  ' if ok else f'{len(got)}/{d}':6s}")
+    print(label(cls, pointers, normalize), " ".join(row))
+```
+
+Normalization rescues `Kanerva` but not `RFP`, whose heads it holds steady
+while its round trips still fail. The next section says why.
+
+## Why normalization fails for RFP
+
+$\mathrm{cons}(a, l) = (a \oplus \mathit{left}) \otimes (l \oplus
+\mathit{right})$ expands to $a \otimes l + a \otimes \mathit{right} +
+\mathit{left} \otimes l + \mathit{left} \otimes \mathit{right}$. That last
+term is the same in **every** cell. Left alone, a growing cell norm dilutes it;
+normalization instead pins it at a fixed share, so cells come to resemble each
+other and `cdr` cleans up to the wrong one.
+
+```{python}
+#| label: shared
+for normalize in (False, True):
+    lists = build(RFP, False, normalize)
+    shared = HRR.bind(lists._left.data, lists._right.data)
+    cells, cell = [], lists.nil
+    for item in [lists.memorize(HRR.new(D)) for _ in range(6)]:
+        cell = lists.cons(item, cell)
+        cells.append(cell)
+    pairs = [sim(x.data, y.data) for i, x in enumerate(cells) for y in cells[i + 1:]]
+    print(f"{'normalized' if normalize else 'as defined':10s} "
+          f"cell vs left*right {np.mean([sim(c.data, shared) for c in cells]):+.3f}   "
+          f"cell vs cell {np.mean(pairs):+.3f} (max {np.max(pairs):+.3f})")
+```
+
+`Kanerva` has no shared term, so its cells stay orthogonal and normalization is
+safe there.
+
+## Conclusion
+
+Pointers are the only option that works for both encodings, at any depth, with
+the encodings left as defined: a tail slot holding a freshly allocated pointer
+is unit length and mutually orthogonal by construction, so neither failure mode
+arises. `plate.encoder.vsalist` therefore defaults to `pointers=True`, keeps
+`normalize` on `Kanerva` alone as a way of isolating the norm-growth effect,
+and does not offer it for `RFP` at all.

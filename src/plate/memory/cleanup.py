@@ -214,3 +214,25 @@ class VSACleanup[V: VSA[Any]]:
         """
         recalled = self._mem.recall(x.data)
         return None if recalled is None else self.vsa.from_array(recalled)
+
+    def nearest(self, x: V) -> tuple[V, float] | None:
+        """Recall a vector-symbol along with how well it matched.
+
+        Callers that must tell a real match from the nearest of several poor
+        ones need the activation, which `VSACleanup.recall` discards.
+
+        Args:
+            x (VSA): A vector-symbol to recall.
+
+        Returns:
+            The most similar stored vector-symbol and its activation, or
+            `None` if the memory is empty.
+        """
+        found = self._mem.nearest(x.data)
+
+        if found is None:
+            return None
+
+        index, activation = found
+
+        return self.vsa.from_array(self._mem.get(index)), activation

@@ -56,3 +56,28 @@ class VSA[T: np.generic](metaclass=ABCMeta):
 
     @abstractmethod
     def __hash__(self) -> int: ...
+
+    # The operations above are defined over raw arrays, so that an
+    # implementation states its algebra once and nothing has to be wrapped to
+    # apply it. These carry the same operations over vector-symbols, so that
+    # code generic in the VSA can compose them without unwrapping. A subclass
+    # may override them to widen what they accept, as `HRR` does for scalars.
+
+    def __add__(self, rhs: Self) -> Self:
+        """See `bundle`."""
+        cls = type(self)
+        return cls.from_array(cls.bundle(self.data, rhs.data))
+
+    def __mul__(self, rhs: Self) -> Self:
+        """See `bind`."""
+        cls = type(self)
+        return cls.from_array(cls.bind(self.data, rhs.data))
+
+    def __truediv__(self, rhs: Self) -> Self:
+        """See `unbind`."""
+        cls = type(self)
+        return cls.from_array(cls.unbind(self.data, rhs.data))
+
+    def sim(self, other: Self) -> float:
+        """See `similarity`."""
+        return type(self).similarity(self.data, other.data)

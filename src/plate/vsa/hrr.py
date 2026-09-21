@@ -183,50 +183,53 @@ class HRR(VSA[np.float64]):
         else:
             return float(np.dot(x, y) / mag)
 
-    def __add__(self, rhs: HRR | float) -> Self:
+    @override
+    def __add__(self, rhs: VSA[np.float64] | float) -> Self:
         """See `HRR.bundle`."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(cls.bundle(self.data, rhs.data))
         else:
             return cls(self.data + rhs)
 
-    def __radd__(self, rhs: HRR | float) -> Self:
+    def __radd__(self, rhs: VSA[np.float64] | float) -> Self:
         """See `HRR.bundle`."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(cls.bundle(self.data, rhs.data))
         else:
             return cls(self.data + rhs)
 
-    def __sub__(self, rhs: HRR | float) -> Self:
+    def __sub__(self, rhs: VSA[np.float64] | float) -> Self:
         """Element-wise subtraction."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(self.data - rhs.data)
         else:
             return cls(self.data - rhs)
 
-    def __mul__(self, rhs: HRR | float) -> Self:
+    @override
+    def __mul__(self, rhs: VSA[np.float64] | float) -> Self:
         """Scalar multiplication or `HRR.bind`."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(cls.bind(self.data, rhs.data))
         else:
             return cls(self.data * rhs)
 
-    def __rmul__(self, rhs: HRR | float) -> Self:
+    def __rmul__(self, rhs: VSA[np.float64] | float) -> Self:
         """Scalar multiplication or `HRR.bind`."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(cls.bind(self.data, rhs.data))
         else:
             return cls(self.data * rhs)
 
-    def __truediv__(self, rhs: HRR | float) -> Self:
+    @override
+    def __truediv__(self, rhs: VSA[np.float64] | float) -> Self:
         """Scalar division or `HRR.unbind`."""
         cls = type(self)
-        if isinstance(rhs, HRR):
+        if isinstance(rhs, VSA):
             return cls(cls.unbind(self.data, rhs.data))
         elif isinstance(rhs, int):
             return cls(self.data / rhs)
@@ -246,9 +249,9 @@ class HRR(VSA[np.float64]):
         """The magnitude of the raw vector."""
         return math.sqrt(self.data @ self.data) / self.data.size
 
-    def __matmul__(self, other: HRR | ArrayF64) -> float | ArrayF64:
+    def __matmul__(self, other: VSA[np.float64] | ArrayF64) -> float | ArrayF64:
         """Matrix multiplication."""
-        if isinstance(other, HRR):
+        if isinstance(other, VSA):
             return self.data @ other.data
         else:
             if len(other.shape) == 2:
@@ -256,9 +259,10 @@ class HRR(VSA[np.float64]):
             else:
                 return self.data @ other
 
-    def sim(self, other: HRR | ArrayF64) -> float:
+    @override
+    def sim(self, other: VSA[np.float64] | ArrayF64) -> float:
         """See `HRR.similarity`."""
-        if isinstance(other, HRR):
+        if isinstance(other, VSA):
             return HRR.similarity(self.data, other.data)
         else:
             return HRR.similarity(self.data, other)

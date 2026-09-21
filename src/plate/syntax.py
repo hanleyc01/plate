@@ -2,6 +2,20 @@
 
 from dataclasses import dataclass
 
+# The reserved words, in the order their terminals appear in grammar.lark. A
+# WORD whose whole text is one of these is lexed as that keyword, so none of
+# them can be used as an identifier.
+KEYWORDS = (
+    "define", "lambda", "if", "let", "and", "or", "not", "car",
+    "cdr", "cons", "nil", "eq?", "atom?", "int?", "quote", "quasiquote",
+    "unquote", "begin",
+)  # fmt: skip
+
+# The OPERATOR terminal's alternatives. Each is a binary primitive, so these
+# are the `op` of a PrimitiveCall alongside the keyword primitives.
+OPERATORS = ("+", "-", "*", "/")
+
+
 # ================= Reader datums =================
 
 

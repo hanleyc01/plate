@@ -123,7 +123,7 @@ def test_memorize_returns_the_vector_it_was_given():
 
 @pytest.mark.parametrize("shape", [(1,), (DIM + 1,), (DIM, 1), (2, DIM)])
 def test_memorize_rejects_the_wrong_shape(shape):
-    """A `(1,)` vector used to be broadcast across the whole row."""
+    """A `(1,)` vector would otherwise broadcast across the whole row."""
     memory = Cleanup(dim=DIM, slots=4)
 
     with pytest.raises(ValueError):
@@ -279,6 +279,26 @@ def test_vsa_cleanup_recall_returns_a_vector_symbol():
 
 def test_vsa_cleanup_recall_of_an_empty_memory_is_none():
     assert VSACleanup(HRR, DIM).recall(HRR(unit(0))) is None
+
+
+def test_vsa_cleanup_nearest_reports_how_well_it_matched():
+    """`recall` returns the nearest entry however poor it is, so a caller that
+    must tell a real match from a bad one needs the activation.
+    """
+    memory = VSACleanup(HRR, DIM)
+    _ = memory.memorize(HRR(unit(0)))
+    _ = memory.memorize(HRR(unit(1)))
+
+    recalled, activation = memory.nearest(HRR(0.9 * unit(1) + 0.1 * unit(2)))
+
+    assert recalled.data == pytest.approx(unit(1))
+    assert activation == pytest.approx(
+        HRR.similarity(0.9 * unit(1) + 0.1 * unit(2), unit(1))
+    )
+
+
+def test_vsa_cleanup_nearest_of_an_empty_memory_is_none():
+    assert VSACleanup(HRR, DIM).nearest(HRR(unit(0))) is None
 
 
 def test_vsa_cleanup_recall_does_not_alias_the_stored_vector():

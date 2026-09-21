@@ -7,7 +7,6 @@ from dataclasses import dataclass, fields
 from pprint import pprint
 from typing import Literal
 
-from .encoding import Encoder
 from .parser import ParseError, parse
 from .vsa.hrr import SCHEMES as VECTOR_SCHEMES
 
@@ -146,7 +145,7 @@ def evaluate(source: str, state: ReplState) -> None:
         return
     for form in program.forms:
         pprint(form)
-    _ = Encoder().encode(program)
+    # TODO: add encoder
 
 
 def read_source() -> str:
