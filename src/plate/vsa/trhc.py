@@ -1,5 +1,6 @@
 """Additive Time-domain Residue Hyperdimensional Computing"""
 
+import math
 from typing import ClassVar, Self, override
 
 import numpy as np
@@ -10,6 +11,10 @@ from .hrr import HRR, Scheme
 __all__ = ["TRHC"]
 
 type ArrayF64 = npt.NDArray[np.float64]
+
+# Distinct residues are pseudo-orthogonal (similarity ~0) and equal ones match
+# exactly (similarity 1), so halfway between leaves a wide margin either side.
+ZERO_THRESHOLD = 0.5
 
 
 class TRHC(HRR):
@@ -163,3 +168,112 @@ class TRHC(HRR):
             The result of the subtraction.
         """
         return cls.unbind(x, y)
+
+    @classmethod
+    def _is_zero(cls, x: ArrayF64) -> bool:
+        """Test whether a TRHC vector encodes zero.
+
+        Zero raises every base vector to the power 0, so whatever the basis it
+        is the binding identity: a delta at index 0.
+
+        Args:
+        -   x (ArrayF64): The vector to test.
+
+        Returns:
+            Whether `x` is similar enough to zero to count as it.
+        """
+        zero = np.zeros(x.size)
+        zero[0] = 1.0
+        return cls.similarity(x, zero) > ZERO_THRESHOLD
+
+    @classmethod
+    def residue_mul(
+        cls,
+        x: ArrayF64,
+        y: ArrayF64,
+        alternative_basis: list[ArrayF64] | None = None,
+    ) -> ArrayF64:
+        """Perform TRHC arithmetical multiplication by iterated addition.
+
+        `y` is counted down to zero, adding `x` to the product once per step.
+        Every residue reaches zero by stepping down, so this ends within one
+        period of the moduli, and the product is exact modulo that period.
+
+        Args:
+        -   x (ArrayF64): The first vector.
+        -   y (ArrayF64): The second vector.
+        -   alternative_basis (list[ArrayF64] | None): The basis `x` and `y` were
+            encoded with, if not the shared one. Needed to count by one.
+
+        Returns:
+            The result of the multiplication.
+        """
+        one = cls.number(1, x.size, alternative_basis).data
+        product = cls.number(0, x.size, alternative_basis).data
+        for _ in range(math.prod(cls.moduli)):
+            if cls._is_zero(y):
+                break
+            product = cls.residue_add(product, x)
+            y = cls.residue_sub(y, one)
+        return product
+
+    @classmethod
+    def _floor_div(cls, x: ArrayF64, y: ArrayF64, one: ArrayF64) -> ArrayF64:
+        """Floor-divide by counting `x` down one unit at a time.
+
+        Residues have no ordering, so subtracting `y` whole cannot tell when
+        it has gone past zero. Instead a countdown from `y` runs alongside `x`,
+        and each time it empties the quotient goes up by one. A partial final
+        chunk is dropped, which is what makes this a floor.
+
+        Args:
+        -   x (ArrayF64): The dividend.
+        -   y (ArrayF64): The divisor, which must not be zero.
+        -   one (ArrayF64): One, in the basis `x` and `y` were encoded with.
+
+        Returns:
+            The floor of `x` divided by `y`.
+        """
+        quotient = cls.residue_sub(one, one)
+        countdown = y
+        for _ in range(math.prod(cls.moduli)):
+            if cls._is_zero(x):
+                break
+            x = cls.residue_sub(x, one)
+            countdown = cls.residue_sub(countdown, one)
+            if cls._is_zero(countdown):
+                quotient = cls.residue_add(quotient, one)
+                countdown = y
+        return quotient
+
+    @classmethod
+    def residue_div(
+        cls,
+        x: ArrayF64,
+        y: ArrayF64,
+        alternative_basis: list[ArrayF64] | None = None,
+    ) -> ArrayF64 | None:
+        """Perform approximate TRHC arithmetical division by iterated subtraction.
+
+        The quotient is rounded to the nearest whole number, with halves
+        rounded up, by floor-dividing `x + y // 2` by `y`. The operands are
+        read as non-negative integers below the period of the moduli, so a
+        "negative" residue counts as a large number, and the answer is only
+        meaningful while `x + y / 2` stays below the period.
+
+        Args:
+        -   x (ArrayF64): The dividend.
+        -   y (ArrayF64): The divisor.
+        -   alternative_basis (list[ArrayF64] | None): The basis `x` and `y` were
+            encoded with, if not the shared one. Needed to count by one.
+
+        Returns:
+            The rounded quotient, or `None` if `y` is zero.
+        """
+        if cls._is_zero(y):
+            return None
+
+        one = cls.number(1, x.size, alternative_basis).data
+        two = cls.residue_add(one, one)
+        half = cls._floor_div(y, two, one)
+        return cls._floor_div(cls.residue_add(x, half), y, one)

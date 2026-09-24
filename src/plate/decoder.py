@@ -1,6 +1,7 @@
 """Decoding vector symbolic representation of abstract syntax back to abstract
 syntax."""
 
+import builtins
 import math
 from dataclasses import dataclass, field
 from typing import Any, Final, get_args
@@ -17,7 +18,9 @@ __all__ = ["DecodeError", "Decoder"]
 # tested against the classes of the union its `__value__` stands for. Both of
 # these are unions of plain classes, unlike `Form`, whose members are aliases.
 EXPRESSIONS: tuple[type[syntax.Expr], ...] = get_args(syntax.Expr.__value__)
-DEFINITIONS: tuple[type[syntax.Definition], ...] = get_args(syntax.Definition.__value__)
+DEFINITIONS: tuple[type[syntax.Definition], ...] = get_args(
+    syntax.Definition.__value__
+)
 
 # How far apart two residue encodings of the same number can be, given that
 # `TRHC.number` is deterministic: a recovered number either matches a residue
@@ -53,10 +56,16 @@ class Decoder[V: vsa.VSA[Any]]:
     encoder: Final[encoding.Encoder[V]]
 
     _names: list[str] = field(init=False, repr=False, default_factory=list)
-    _name_memory: Cleanup[Any] | None = field(init=False, repr=False, default=None)
+    _name_memory: Cleanup[Any] | None = field(
+        init=False, repr=False, default=None
+    )
     _integers: list[int] = field(init=False, repr=False, default_factory=list)
-    _integer_memory: Cleanup[Any] | None = field(init=False, repr=False, default=None)
-    _residues: np.ndarray[Any, Any] | None = field(init=False, repr=False, default=None)
+    _integer_memory: Cleanup[Any] | None = field(
+        init=False, repr=False, default=None
+    )
+    _residues: np.ndarray[Any, Any] | None = field(
+        init=False, repr=False, default=None
+    )
 
     @property
     def threshold(self) -> float:
@@ -203,7 +212,9 @@ class Decoder[V: vsa.VSA[Any]]:
 
         index, activation = found
 
-        return None if activation <= self.threshold else (rows[index], activation)
+        return (
+            None if activation <= self.threshold else (rows[index], activation)
+        )
 
     # ================= Atoms =================
 
@@ -257,7 +268,9 @@ class Decoder[V: vsa.VSA[Any]]:
     def _decode_residue(self, encoded: V) -> int:
         """Recover a number by finding its residue among all of them."""
         table = self._residue_table()
-        norms = np.linalg.norm(table, axis=1) * float(np.linalg.norm(encoded.data))
+        norms = np.linalg.norm(table, axis=1) * float(
+            np.linalg.norm(encoded.data)
+        )
         activations = np.divide(
             table @ encoded.data,
             norms,
@@ -314,8 +327,6 @@ class Decoder[V: vsa.VSA[Any]]:
         Raises:
         -   DecodeError: If the encoding has degraded past recovery, or holds
             a node that cannot stand where it was found.
-        -   NotImplementedError: If it is a quotation, which the encoder does
-            not encode either.
         """
         cls = self.node_class(encoded)
         body = self.untag(encoded, cls)
@@ -340,16 +351,22 @@ class Decoder[V: vsa.VSA[Any]]:
             # list[name, value] + __define -> (define name value)
             case syntax.Define:
                 name, value = self.items(body, 2)
-                return syntax.Define(self.decode_name(name), self.expression(value))
+                return syntax.Define(
+                    self.decode_name(name), self.expression(value)
+                )
             # list[definition...] + __define_block -> (begin definition...)
             case syntax.DefineBlock:
-                definitions = tuple(self.definition(item) for item in self.items(body))
+                definitions = tuple(
+                    self.definition(item) for item in self.items(body)
+                )
                 return syntax.DefineBlock(definitions)
             # list[list[x y ...] + __parameters, body] + __lambda
             case syntax.Lambda:
                 marked, inner = self.items(body, 2)
                 names = self.strip(marked, self.encoder.symbols["__parameters"])
-                parameters = tuple(self.decode_name(name) for name in self.items(names))
+                parameters = tuple(
+                    self.decode_name(name) for name in self.items(names)
+                )
                 return syntax.Lambda(parameters, self.expression(inner))
             # list[test, consequent, alternative] + __if
             case syntax.If:
@@ -376,11 +393,51 @@ class Decoder[V: vsa.VSA[Any]]:
                     self.expression(func),
                     tuple(self.expression(arg) for arg in args),
                 )
-            # The encoder does not encode these, so nothing can carry the tag.
-            case syntax.Quote | syntax.Quasiquote:
-                raise NotImplementedError(f"not yet decoded: {cls.__name__}")
+            # list[encode_datum(d)] + __quote -> (quote d)
+            case syntax.Quote:
+                (datum,) = self.items(body, 1)
+                return syntax.Quote(self.decode_datum(datum))
+            # list[encode_template(t)] + __quasiquote -> (quasiquote t)
+            case syntax.Quasiquote:
+                (template,) = self.items(body, 1)
+                return syntax.Quasiquote(self.decode_template(template))
             case _:
                 raise DecodeError(f"{cls.__name__} is not a form")
+
+    def decode_datum(self, encoded: V) -> syntax.Datum:
+        """Read back a datum, as `Encoder.encode_datum` wrote it."""
+        cls = self.node_class(encoded)
+        body = self.untag(encoded, cls)
+
+        match cls:
+            case syntax.Integer:
+                return self.decode_integer(body)
+            case syntax.Boolean:
+                return self.decode_boolean(body)
+            case syntax.Symbol:
+                return syntax.Symbol(self.decode_name(body))
+            case syntax.Nil:
+                return ()
+            case builtins.tuple:
+                return tuple(
+                    self.decode_datum(item) for item in self.items(body)
+                )
+            case _:
+                raise DecodeError(f"expected a datum, found {cls.__name__}")
+
+    def decode_template(self, encoded: V) -> syntax.Template:
+        """Read back a quasiquote template, as `Encoder.encode_template` wrote it."""
+        cls = self.node_class(encoded)
+
+        match cls:
+            case syntax.Unquote:
+                (expr,) = self.items(self.untag(encoded, cls), 1)
+                return syntax.Unquote(self.expression(expr))
+            case builtins.tuple:
+                items = self.items(self.untag(encoded, cls))
+                return tuple(self.decode_template(item) for item in items)
+            case _:
+                return self.decode_datum(encoded)
 
     def expression(self, encoded: V) -> syntax.Expr:
         """Read back a form that has to be an expression where it was found."""

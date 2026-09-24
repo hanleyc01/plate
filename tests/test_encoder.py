@@ -311,13 +311,43 @@ def test_an_unseen_identifier_is_drawn_once_and_kept():
 # ================= Quoting =================
 
 
-@pytest.mark.parametrize("source", ["'x", "`x"])
-def test_quoting_is_not_yet_encoded(source):
-    encoder = build()
+def quoted(encoder: Encoder[HRR], source: str) -> HRR:
+    """The encoded datum of a parsed quotation, out of its cell."""
     (form,) = parser.parse(source).forms
+    (datum,) = encoder.list.to_list(untag(encoder, form, encoder.encode_form(form)))
+    return datum
 
-    with pytest.raises(NotImplementedError, match="not yet implemented"):
-        _ = encoder.encode_form(form)
+
+def test_a_quoted_integer_is_encoded_as_its_literal():
+    encoder = build()
+
+    assert quoted(encoder, "'5").sim(encoder.encode_form(syntax.Integer(5))) > 0.99
+
+
+def test_a_quoted_symbol_is_not_a_variable():
+    encoder = build()
+    datum = quoted(encoder, "'x")
+
+    assert datum.sim(encoder.symbols["__symbol"]) > noise_threshold(DIM)
+    assert datum.sim(encoder.symbols["__variable"]) < noise_threshold(DIM)
+
+
+def test_the_empty_datum_is_encoded_as_nil():
+    encoder = build()
+
+    assert quoted(encoder, "'()").sim(encoder.encode_form(syntax.Nil())) > 0.99
+
+
+def test_an_unquote_is_encoded_as_code():
+    encoder = build()
+    unquoted = quoted(encoder, "`,(+ 1 2)")
+    call = syntax.PrimitiveCall("+", (syntax.Integer(1), syntax.Integer(2)))
+
+    assert unquoted.sim(encoder.symbols["__unquote"]) > noise_threshold(DIM)
+    (expr,) = encoder.list.to_list(
+        encoder.vsa_type.from_array(unquoted.data - encoder.symbols["__unquote"].data)
+    )
+    assert expr.sim(encoder.encode_form(call)) > noise_threshold(DIM)
 
 
 # ================= End to end =================

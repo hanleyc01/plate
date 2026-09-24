@@ -31,6 +31,20 @@ SOURCES = [
     "(define (fact n) (if (eq? n 0) 1 (* n (fact (- n 1)))))",
 ]
 
+# Quotations, which nest a datum two cells deeper than the form holding it.
+QUOTATIONS = [
+    "'x",
+    "'nil",
+    "'()",
+    "''x",
+    "'(1 #t foo)",
+    "'(a (b c) ())",
+    "`x",
+    "`(1 ,(+ 1 2) x)",
+    "`(a `(b ,c))",
+    "`(a 'b ,(f 1))",
+]
+
 
 def build(**kwargs) -> tuple[Encoder[HRR], Decoder[HRR]]:
     """An encoder over HRR with fresh memories, and a decoder for it."""
@@ -51,6 +65,26 @@ def build(**kwargs) -> tuple[Encoder[HRR], Decoder[HRR]]:
 @pytest.mark.parametrize("source", SOURCES)
 @pytest.mark.parametrize("lists", LIST_SCHEMES)
 def test_a_form_survives_the_round_trip(source, lists):
+    encoder, decoder = build(list_encoding_scheme=lists)
+    program = parser.parse(source)
+
+    assert decoder.decode(encoder.encode(program)) == program
+
+
+@pytest.mark.parametrize("source", QUOTATIONS)
+@pytest.mark.parametrize(
+    "lists",
+    [
+        "kanerva",
+        # RFP loses some round trips at this dimension, and more the deeper a
+        # list nests, which a quotation always does.
+        pytest.param(
+            "rfp",
+            marks=pytest.mark.xfail(reason="RFP capacity at DIM", strict=False),
+        ),
+    ],
+)
+def test_a_quotation_survives_the_round_trip(source, lists):
     encoder, decoder = build(list_encoding_scheme=lists)
     program = parser.parse(source)
 
@@ -117,16 +151,6 @@ def test_an_unrelated_vector_carries_no_tag():
 
     with pytest.raises(DecodeError, match="no node tag matches"):
         _ = decoder.decode(HRR.new(DIM))
-
-
-def test_a_quotation_is_not_yet_decoded():
-    encoder, decoder = build()
-
-    # The encoder never writes this tag, so it has to be put on by hand.
-    quoted = encoder.list.from_iterable([encoder.encode_name("x")])
-
-    with pytest.raises(NotImplementedError, match="not yet decoded"):
-        _ = decoder.decode_form(quoted + encoder.symbols["__quote"])
 
 
 # ================= Integers =================

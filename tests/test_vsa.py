@@ -262,6 +262,70 @@ def test_residue_sub_encodes_the_difference(left, right):
     assert HRR.similarity(subtracted, difference.data) == pytest.approx(1.0)
 
 
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        (3, 5),
+        (0, 7),
+        (7, 0),
+        (1, 9),
+        # a product that wraps around the period
+        (40, 50),
+    ],
+)
+def test_residue_mul_encodes_the_product(left, right):
+    product = TRHC.number((left * right) % PERIOD, DIM)
+    multiplied = TRHC.residue_mul(
+        TRHC.number(left, DIM).data, TRHC.number(right, DIM).data
+    )
+
+    assert HRR.similarity(multiplied, product.data) == pytest.approx(1.0)
+
+
+def test_residue_mul_counts_in_an_alternative_basis():
+    rng = np.random.default_rng(0)
+    basis = [TRHC.generate_base_vector(rng, mod, DIM) for mod in TRHC.moduli]
+    product = TRHC.number(24, DIM, basis)
+    multiplied = TRHC.residue_mul(
+        TRHC.number(4, DIM, basis).data, TRHC.number(6, DIM, basis).data, basis
+    )
+
+    assert HRR.similarity(multiplied, product.data) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "quotient"),
+    [
+        # exact
+        (12, 4, 3),
+        (0, 5, 0),
+        (33, 11, 3),
+        # with a remainder, rounded to nearest, halves up
+        (7, 2, 4),
+        (5, 3, 2),
+        (4, 3, 1),
+        (10, 4, 3),
+        # fractions between 0 and 1
+        (1, 3, 0),
+        (2, 3, 1),
+        (1, 2, 1),
+    ],
+)
+def test_residue_div_rounds_to_the_nearest_quotient(left, right, quotient):
+    divided = TRHC.residue_div(
+        TRHC.number(left, DIM).data, TRHC.number(right, DIM).data
+    )
+
+    assert divided is not None
+    assert HRR.similarity(divided, TRHC.number(quotient, DIM).data) == pytest.approx(
+        1.0
+    )
+
+
+def test_residue_div_by_zero_is_none():
+    assert TRHC.residue_div(TRHC.number(7, DIM).data, TRHC.number(0, DIM).data) is None
+
+
 def test_different_numbers_are_dissimilar():
     """Residue lobes stay within a few deviations of chance, far below the
     1.0 an encoding scores against itself.

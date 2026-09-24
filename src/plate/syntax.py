@@ -179,4 +179,8 @@ TAGS: dict[type, str] = {
     Define: "__define",
     DefineBlock: "__define_block",
     Program: "__program",
+    # Datums, which a quotation holds as data rather than code. An integer or
+    # boolean datum reuses the tag of its literal, since it is the same value.
+    Symbol: "__symbol",
+    tuple: "__list",
 }

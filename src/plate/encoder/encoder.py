@@ -108,7 +108,11 @@ class Encoder[V: vsa.VSA[Any]]:
 
     def tag(self, node: syntax.Form | syntax.Program) -> V:
         """The vector marking an encoded node with the class it came from."""
-        return self.symbols[syntax.TAGS[type(node)]]
+        return self.tag_for(type(node))
+
+    def tag_for(self, cls: type) -> V:
+        """The vector marking an encoding with the class `cls`."""
+        return self.symbols[syntax.TAGS[cls]]
 
     def encode_name(self, name: str) -> V:
         if name in self.symbols:
@@ -190,12 +194,14 @@ class Encoder[V: vsa.VSA[Any]]:
             # name -> encode_name(name) + __variable
             case syntax.Variable(name):
                 return self.encode_name(name) + self.tag(form)
-            # TODO: figure out how to do quoting
-            case syntax.Quote():
-                raise NotImplementedError(f"not yet implemented: {form}")
-            # TODO: figure out how to do quoting
-            case syntax.Quasiquote():
-                raise NotImplementedError(f"not yet implemented: {form}")
+            # (quote d) -> list[encode_datum(d)] + __quote
+            case syntax.Quote(datum):
+                cell = self.list.from_iterable([self.encode_datum(datum)])
+                return cell + self.tag(form)
+            # (quasiquote t) -> list[encode_template(t)] + __quasiquote
+            case syntax.Quasiquote(template):
+                cell = self.list.from_iterable([self.encode_template(template)])
+                return cell + self.tag(form)
             # (lambda (x y ...) body) -> list[list[x y ...] + __parameters, body] + __lambda
             case syntax.Lambda(parameters, body):
                 names = self.list.from_iterable(
@@ -235,6 +241,60 @@ class Encoder[V: vsa.VSA[Any]]:
                 return cell + self.tag(form)
             case _:
                 assert_never(form)
+
+    def encode_datum(self, datum: syntax.Datum) -> V:
+        """Encode a datum as the value it stands for.
+
+        A quotation evaluates to its datum, so the datum is encoded as that
+        value would be: an integer or boolean exactly as its literal, `()` as
+        `nil`, and a symbol as its name, tagged `__symbol` rather than
+        `__variable` so that `'x` and `x` stay apart.
+        """
+        match datum:
+            # bool is a subclass of int, so it is tested first.
+            # b -> if b { #t + __boolean } else { #f + __boolean }
+            case bool():
+                return self.symbols["#t" if datum else "#f"] + self.tag_for(
+                    syntax.Boolean
+                )
+            # n -> encode_int(n) + __integer
+            case int():
+                return self.encode_integer(datum) + self.tag_for(syntax.Integer)
+            # s -> encode_name(s) + __symbol
+            case syntax.Symbol():
+                return self.encode_name(datum) + self.tag_for(syntax.Symbol)
+            # () -> nil + __nil
+            case ():
+                return self.list.nil + self.tag_for(syntax.Nil)
+            # (d1 d2 ... dn) -> list[d1, d2, ..., dn] + __list
+            case tuple():
+                cells = self.list.from_iterable(
+                    self.encode_datum(d) for d in datum
+                )
+                return cells + self.tag_for(tuple)
+
+    def encode_template(self, template: syntax.Template) -> V:
+        """Encode a quasiquote template: a datum, but for its `Unquote` parts.
+
+        An unquoted part is code, so it is encoded as a form and tagged
+        `__unquote` to mark where evaluation resumes. Like a quotation, it
+        holds its contents in a cell, so that their own tag is not bundled
+        alongside it.
+        """
+        match template:
+            # ,e -> list[encode_form(e)] + __unquote
+            case syntax.Unquote(expr):
+                cell = self.list.from_iterable([self.encode_form(expr)])
+                return cell + self.tag_for(syntax.Unquote)
+            # (t1 t2 ... tn) -> list[t1, t2, ..., tn] + __list
+            case tuple() if template:
+                cells = self.list.from_iterable(
+                    self.encode_template(t) for t in template
+                )
+                return cells + self.tag_for(tuple)
+            # Anything else holds no Unquote, so it is a plain datum.
+            case _:
+                return self.encode_datum(template)
 
     def encode_forms(self, forms: tuple[syntax.Form, ...]) -> V:
         """Encode a sequence of forms as a list, right to left."""
