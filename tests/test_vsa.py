@@ -293,6 +293,27 @@ def test_residue_mul_counts_in_an_alternative_basis():
     assert HRR.similarity(multiplied, product.data) == pytest.approx(1.0)
 
 
+def test_residue_mul_does_not_blow_up_a_noisy_operand():
+    """A nearly unitary operand is bound in `right` times; left as it is, its
+    magnitudes would compound to overflow rather than stay near 1.
+    """
+    rng = np.random.default_rng(0)
+    noisy = TRHC.number(7, DIM).data + rng.normal(0, 0.3 / np.sqrt(DIM), DIM)
+
+    multiplied = TRHC.residue_mul(noisy, TRHC.number(40, DIM).data)
+
+    assert np.linalg.norm(multiplied) == pytest.approx(1.0)
+
+
+def test_residue_mul_of_a_slightly_noisy_operand_is_near_the_product():
+    rng = np.random.default_rng(0)
+    noisy = TRHC.number(7, DIM).data + rng.normal(0, 0.05 / np.sqrt(DIM), DIM)
+
+    multiplied = TRHC.residue_mul(noisy, TRHC.number(3, DIM).data)
+
+    assert HRR.similarity(multiplied, TRHC.number(21, DIM).data) > 0.9
+
+
 @pytest.mark.parametrize(
     ("left", "right", "quotient"),
     [

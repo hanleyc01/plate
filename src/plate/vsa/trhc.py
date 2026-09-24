@@ -169,12 +169,29 @@ class TRHC(HRR):
         """
         return cls.unbind(x, y)
 
-    @classmethod
-    def _is_zero(cls, x: ArrayF64) -> bool:
-        """Test whether a TRHC vector encodes zero.
+    @staticmethod
+    def _zero(dim: int) -> ArrayF64:
+        """The TRHC encoding of zero.
 
         Zero raises every base vector to the power 0, so whatever the basis it
         is the binding identity: a delta at index 0.
+
+        Args:
+        -   dim (int): The dimension of the vector.
+
+        Returns:
+            Zero, in any basis of dimension `dim`.
+        """
+        zero = np.zeros(dim)
+        zero[0] = 1.0
+        return zero
+
+    @staticmethod
+    def _is_zero(x: ArrayF64) -> bool:
+        """Test whether a TRHC vector encodes zero.
+
+        Zero is a unit delta at index 0, so the cosine similarity of `x` to it
+        is just `x[0]` over the norm of `x`.
 
         Args:
         -   x (ArrayF64): The vector to test.
@@ -182,9 +199,28 @@ class TRHC(HRR):
         Returns:
             Whether `x` is similar enough to zero to count as it.
         """
-        zero = np.zeros(x.size)
-        zero[0] = 1.0
-        return cls.similarity(x, zero) > ZERO_THRESHOLD
+        norm = float(np.linalg.norm(x))
+        return norm > 0.0 and x[0] / norm > ZERO_THRESHOLD
+
+    @staticmethod
+    def _unitary(x: ArrayF64) -> ArrayF64:
+        """Project a vector onto the unitary vectors, keeping its phases.
+
+        Binding a vector with itself raises its magnitude spectrum to that
+        power, so a vector that is only nearly unitary grows or shrinks
+        without bound under repeated binding. Its phases carry the number, so
+        setting every magnitude back to 1 loses nothing that was encoded.
+
+        Args:
+        -   x (ArrayF64): The vector to project.
+
+        Returns:
+            The unitary vector with the phases of `x`.
+        """
+        spectrum = np.fft.fft(x)
+        magnitude = np.abs(spectrum)
+        magnitude[magnitude == 0.0] = 1.0
+        return np.fft.ifft(spectrum / magnitude).real
 
     @classmethod
     def residue_mul(
@@ -199,6 +235,11 @@ class TRHC(HRR):
         Every residue reaches zero by stepping down, so this ends within one
         period of the moduli, and the product is exact modulo that period.
 
+        `x` is bound into the product `y` times, so it is first made unitary,
+        which stops any error in its magnitudes from compounding. An error in
+        its phases still grows with `y`, so a noisy `x` gives a product that
+        degrades the larger `y` is.
+
         Args:
         -   x (ArrayF64): The first vector.
         -   y (ArrayF64): The second vector.
@@ -209,7 +250,8 @@ class TRHC(HRR):
             The result of the multiplication.
         """
         one = cls.number(1, x.size, alternative_basis).data
-        product = cls.number(0, x.size, alternative_basis).data
+        x = cls._unitary(x)
+        product = cls._zero(x.size)
         for _ in range(math.prod(cls.moduli)):
             if cls._is_zero(y):
                 break
@@ -234,7 +276,7 @@ class TRHC(HRR):
         Returns:
             The floor of `x` divided by `y`.
         """
-        quotient = cls.residue_sub(one, one)
+        quotient = cls._zero(x.size)
         countdown = y
         for _ in range(math.prod(cls.moduli)):
             if cls._is_zero(x):

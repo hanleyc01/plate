@@ -1,6 +1,7 @@
 """Encoding parsed representations as VSAs."""
 
 import builtins
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal, assert_never
 
@@ -262,16 +263,19 @@ class Encoder[V: vsa.VSA[Any]]:
                 return self.encode_integer(datum) + self.tag_for(syntax.Integer)
             # s -> encode_name(s) + __symbol
             case syntax.Symbol():
-                return self.encode_name(datum) + self.tag_for(syntax.Symbol)
+                # The codebook is keyed by plain names, which a Variable of the
+                # same name shares, so the Symbol is not stored as the key.
+                return self.encode_name(str(datum)) + self.tag_for(
+                    syntax.Symbol
+                )
             # () -> nil + __nil
             case ():
                 return self.list.nil + self.tag_for(syntax.Nil)
             # (d1 d2 ... dn) -> list[d1, d2, ..., dn] + __list
             case tuple():
-                cells = self.list.from_iterable(
-                    self.encode_datum(d) for d in datum
-                )
-                return cells + self.tag_for(tuple)
+                return self.encode_datum_list(datum, self.encode_datum)
+            case _:
+                assert_never(datum)
 
     def encode_template(self, template: syntax.Template) -> V:
         """Encode a quasiquote template: a datum, but for its `Unquote` parts.
@@ -288,13 +292,21 @@ class Encoder[V: vsa.VSA[Any]]:
                 return cell + self.tag_for(syntax.Unquote)
             # (t1 t2 ... tn) -> list[t1, t2, ..., tn] + __list
             case tuple() if template:
-                cells = self.list.from_iterable(
-                    self.encode_template(t) for t in template
-                )
-                return cells + self.tag_for(tuple)
+                return self.encode_datum_list(template, self.encode_template)
             # Anything else holds no Unquote, so it is a plain datum.
             case _:
                 return self.encode_datum(template)
+
+    def encode_datum_list[T](
+        self, items: tuple[T, ...], encode_item: Callable[[T], V]
+    ) -> V:
+        """Encode a non-empty list datum, or template, with its items.
+
+        A quoted list and a quasiquoted one are decoded as the same shape, so
+        both are written here.
+        """
+        cells = self.list.from_iterable(encode_item(item) for item in items)
+        return cells + self.tag_for(tuple)
 
     def encode_forms(self, forms: tuple[syntax.Form, ...]) -> V:
         """Encode a sequence of forms as a list, right to left."""

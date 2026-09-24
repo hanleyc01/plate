@@ -406,24 +406,7 @@ class Decoder[V: vsa.VSA[Any]]:
 
     def decode_datum(self, encoded: V) -> syntax.Datum:
         """Read back a datum, as `Encoder.encode_datum` wrote it."""
-        cls = self.node_class(encoded)
-        body = self.untag(encoded, cls)
-
-        match cls:
-            case syntax.Integer:
-                return self.decode_integer(body)
-            case syntax.Boolean:
-                return self.decode_boolean(body)
-            case syntax.Symbol:
-                return syntax.Symbol(self.decode_name(body))
-            case syntax.Nil:
-                return ()
-            case builtins.tuple:
-                return tuple(
-                    self.decode_datum(item) for item in self.items(body)
-                )
-            case _:
-                raise DecodeError(f"expected a datum, found {cls.__name__}")
+        return self._datum(self.node_class(encoded), encoded)
 
     def decode_template(self, encoded: V) -> syntax.Template:
         """Read back a quasiquote template, as `Encoder.encode_template` wrote it."""
@@ -437,7 +420,29 @@ class Decoder[V: vsa.VSA[Any]]:
                 items = self.items(self.untag(encoded, cls))
                 return tuple(self.decode_template(item) for item in items)
             case _:
-                return self.decode_datum(encoded)
+                return self._datum(cls, encoded)
+
+    def _datum(self, cls: type, encoded: V) -> syntax.Datum:
+        """Read back a datum whose tag has already been found to be `cls`."""
+        body = self.untag(encoded, cls)
+
+        match cls:
+            case syntax.Integer:
+                return self.decode_integer(body)
+            case syntax.Boolean:
+                return self.decode_boolean(body)
+            case syntax.Symbol:
+                return syntax.Symbol(self.decode_name(body))
+            case syntax.Nil:
+                if not self.encoder.list.is_nil(body):
+                    raise DecodeError("a nil that is not the empty list")
+                return ()
+            case builtins.tuple:
+                return tuple(
+                    self.decode_datum(item) for item in self.items(body)
+                )
+            case _:
+                raise DecodeError(f"expected a datum, found {cls.__name__}")
 
     def expression(self, encoded: V) -> syntax.Expr:
         """Read back a form that has to be an expression where it was found."""

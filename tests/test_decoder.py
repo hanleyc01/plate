@@ -91,6 +91,25 @@ def test_a_quotation_survives_the_round_trip(source, lists):
     assert decoder.decode(encoder.encode(program)) == program
 
 
+def test_a_variable_named_after_a_quoted_symbol_keeps_a_plain_name():
+    encoder, decoder = build()
+    program = parser.parse("'foo foo")
+
+    (_, variable) = decoder.decode(encoder.encode(program)).forms
+
+    assert isinstance(variable, syntax.Variable)
+    assert type(variable.name) is str
+
+
+def test_a_nil_datum_that_is_not_the_empty_list_is_refused():
+    encoder, decoder = build()
+    # A symbol mistagged as nil, as a degraded encoding might read.
+    mistagged = encoder.encode_name("x") + encoder.symbols["__nil"]
+
+    with pytest.raises(DecodeError, match="not the empty list"):
+        _ = decoder.decode_datum(mistagged)
+
+
 @pytest.mark.parametrize("integers", INTEGER_SCHEMES)
 @pytest.mark.parametrize("lists", LIST_SCHEMES)
 def test_a_whole_program_survives_the_round_trip(lists, integers):

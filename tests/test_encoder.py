@@ -338,6 +338,22 @@ def test_the_empty_datum_is_encoded_as_nil():
     assert quoted(encoder, "'()").sim(encoder.encode_form(syntax.Nil())) > 0.99
 
 
+def test_a_quoted_symbol_stores_a_plain_name():
+    encoder = build()
+    _ = encoder.encode_datum(syntax.Symbol("foo"))
+
+    (key,) = (name for name in encoder.symbols if name == "foo")
+    assert type(key) is str
+
+
+def test_a_datum_of_the_wrong_type_is_refused():
+    encoder = build()
+
+    # A plain str is not a Symbol, so it is not a datum.
+    with pytest.raises(AssertionError):
+        _ = encoder.encode_datum("foo")  # pyright: ignore[reportArgumentType]
+
+
 def test_an_unquote_is_encoded_as_code():
     encoder = build()
     unquoted = quoted(encoder, "`,(+ 1 2)")
