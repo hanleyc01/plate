@@ -23,7 +23,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-l",
         "--list-scheme",
         choices=repl.LIST_SCHEMES,
-        default="rfp",
+        default="kanerva",
         help="List encoding scheme (default: %(default)s)",
     )
     parser.add_argument(

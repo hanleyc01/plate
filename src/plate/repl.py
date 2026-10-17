@@ -3,42 +3,101 @@
 import readline  # noqa: F401  (gives input() line editing and history)
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, fields
-from pprint import pprint
-from typing import Literal
+from dataclasses import dataclass, field, fields
+from typing import Literal, Self, override
 
+from . import memory, syntax
+from .encoder.encoder import Encoder
+from .interpreter.interpreter import InterpreterError
+from .interpreter.vsainterp import VSAInterpreter
 from .parser import ParseError, parse
+from .vsa.hrr import HRR, Scheme
 from .vsa.hrr import SCHEMES as VECTOR_SCHEMES
 
-INTEGER_SCHEMES: tuple[Literal["list"], Literal["residue"]] = (
-    "list",
-    "residue",
-)
-LIST_SCHEMES: tuple[Literal["rfp"], Literal["kanerva"]] = ("rfp", "kanerva")
+type IntegerScheme = Literal["list", "residue"]
+type ListScheme = Literal["rfp", "kanerva"]
+
+INTEGER_SCHEMES: tuple[IntegerScheme, ...] = ("list", "residue")
+LIST_SCHEMES: tuple[ListScheme, ...] = ("rfp", "kanerva")
+DEFAULT_DIM = 2048
 
 PROMPT = "plate> "
 CONTINUATION_PROMPT = "  ... "
 COMMAND_PREFIX = "]"
 
 
+def _drawn_with(drawn: Scheme) -> type[HRR]:
+    """An `HRR` whose `new` draws with `drawn` by default.
+
+    The encoder, its lists and its memories all call `new(dim)` without a
+    scheme, so the scheme is carried by the class they are given instead.
+    """
+
+    class Drawn(HRR):
+        @override
+        @classmethod
+        def new(cls, dim: int, scheme: Scheme = drawn) -> Self:
+            return super().new(dim, scheme)
+
+    Drawn.__name__ = Drawn.__qualname__ = f"HRR[{drawn}]"
+    return Drawn
+
+
+VECTOR_TYPES: dict[Scheme, type[HRR]] = {
+    scheme: _drawn_with(scheme) for scheme in VECTOR_SCHEMES
+}
+"""The VSA class an encoder is given for each way of drawing vectors."""
+
+
 @dataclass
 class ReplState:
-    integer_scheme: str = INTEGER_SCHEMES[0]
-    list_scheme: str = LIST_SCHEMES[0]
-    vector_scheme: str = VECTOR_SCHEMES[0]
+    integer_scheme: IntegerScheme = INTEGER_SCHEMES[0]
+    # Not "rfp": its cells grow without bound as heads nest, and all resemble
+    # one another, so even a Peano 42 cannot be read back under it.
+    list_scheme: ListScheme = "kanerva"
+    vector_scheme: Scheme = VECTOR_SCHEMES[0]
+    dim: int = DEFAULT_DIM
     running: bool = True
+    # Built from the settings above when first needed, and kept so that
+    # definitions last from one input to the next.
+    interpreter: VSAInterpreter[HRR] | None = field(default=None, repr=False)
+
+    def get_interpreter(self) -> VSAInterpreter[HRR]:
+        """The interpreter for the current settings, built if there is none."""
+        if self.interpreter is None:
+            vsa_type = VECTOR_TYPES[self.vector_scheme]
+            encoder = Encoder(
+                vsa_type=vsa_type,
+                dim=self.dim,
+                cleanup_memory=memory.VSACleanup(vsa_type, self.dim),
+                associative_memory=memory.VSAAssociative(vsa_type, self.dim),
+                integer_encoding_scheme=self.integer_scheme,
+                list_encoding_scheme=self.list_scheme,
+            )
+            self.interpreter = VSAInterpreter(encoder)
+        return self.interpreter
+
+    def reset(self) -> None:
+        """Drop the interpreter, so the next input builds one for the current
+        settings. Its definitions go with it: they are vectors drawn by the
+        old encoder, which mean nothing to a new one.
+        """
+        if self.interpreter is not None:
+            self.interpreter = None
+            print("note: interpreter reset; earlier definitions are gone",
+                  file=sys.stderr)
 
 
 class CommandError(Exception):
     pass
 
 
-def _choose(args: list[str], choices: tuple[str, ...], command: str) -> str:
+def _choose[T: str](args: list[str], choices: tuple[T, ...], command: str) -> T:
     if len(args) != 1 or args[0] not in choices:
         raise CommandError(
             f"usage: {COMMAND_PREFIX}{command} {'|'.join(choices)}"
         )
-    return args[0]
+    return next(choice for choice in choices if choice == args[0])
 
 
 @dataclass(frozen=True)
@@ -65,30 +124,53 @@ def cmd_quit(state: ReplState, args: list[str]) -> None:
 def cmd_debug(state: ReplState, args: list[str]) -> None:
     if args:
         raise CommandError(f"usage: {COMMAND_PREFIX}debug")
-    width = max(len(field.name) for field in fields(state))
-    for field in fields(state):
-        print(f"  {field.name:<{width}}  {getattr(state, field.name)!r}")
+    shown = [f for f in fields(state) if f.repr]
+    width = max(len(f.name) for f in shown)
+    for f in shown:
+        print(f"  {f.name:<{width}}  {getattr(state, f.name)!r}")
 
 
 def cmd_int(state: ReplState, args: list[str]) -> None:
     if not args:
         print(state.integer_scheme)
         return
-    state.integer_scheme = _choose(args, INTEGER_SCHEMES, "int")
+    scheme: IntegerScheme = _choose(args, INTEGER_SCHEMES, "int")
+    if scheme != state.integer_scheme:
+        state.integer_scheme = scheme
+        state.reset()
 
 
 def cmd_list(state: ReplState, args: list[str]) -> None:
     if not args:
         print(state.list_scheme)
         return
-    state.list_scheme = _choose(args, LIST_SCHEMES, "list")
+    scheme: ListScheme = _choose(args, LIST_SCHEMES, "list")
+    if scheme != state.list_scheme:
+        state.list_scheme = scheme
+        state.reset()
 
 
 def cmd_vector(state: ReplState, args: list[str]) -> None:
     if not args:
         print(state.vector_scheme)
         return
-    state.vector_scheme = _choose(args, VECTOR_SCHEMES, "vector")
+    scheme: Scheme = _choose(args, VECTOR_SCHEMES, "vector")
+    if scheme != state.vector_scheme:
+        state.vector_scheme = scheme
+        state.reset()
+
+
+def cmd_dim(state: ReplState, args: list[str]) -> None:
+    if not args:
+        print(state.dim)
+        return
+    usage = f"usage: {COMMAND_PREFIX}dim N, where N is a positive integer"
+    if len(args) != 1 or not args[0].isdigit() or int(args[0]) <= 0:
+        raise CommandError(usage)
+    dim = int(args[0])
+    if dim != state.dim:
+        state.dim = dim
+        state.reset()
 
 
 COMMANDS: dict[str, Command] = {
@@ -122,6 +204,11 @@ COMMANDS: dict[str, Command] = {
         f"{COMMAND_PREFIX}vector [{'|'.join(VECTOR_SCHEMES)}]",
         "Set how vector-symbols are drawn, or show it if no argument is given",
     ),
+    "dim": Command(
+        cmd_dim,
+        f"{COMMAND_PREFIX}dim [N]",
+        "Set the dimension of vector-symbols, or show it if no argument is given",
+    ),
 }
 
 
@@ -136,16 +223,43 @@ def run_command(line: str, state: ReplState) -> None:
     COMMANDS[name].handler(state, args)
 
 
+def show(value: syntax.Datum | syntax.Lambda) -> str:
+    """A value as the REPL prints it, in the syntax of the language."""
+    match value:
+        # bool is a subclass of int, so it is tested first.
+        case bool():
+            return "#t" if value else "#f"
+        case int():
+            return str(value)
+        case syntax.Symbol():
+            return str(value)
+        case tuple():
+            return "(" + " ".join(show(item) for item in value) + ")"
+        case syntax.Lambda(params, _):
+            return f"#<lambda ({' '.join(params)})>"
+
+
 def evaluate(source: str, state: ReplState) -> None:
-    # Placeholder until the interpreter exists: show what the parser produced.
+    """Evaluate a program and print its value, or the error it raised.
+
+    A program whose last form is a definition prints nothing, as its value is
+    always `nil`.
+    """
     try:
         program = parse(source)
-    except ParseError as e:
+        interpreter = state.get_interpreter()
+        value = interpreter.eval(program)
+        if program.forms and isinstance(
+            program.forms[-1], (syntax.Define, syntax.DefineBlock)
+        ):
+            return
+        print(show(interpreter.decode(value)))
+    except (ParseError, InterpreterError) as e:
         print(e, file=sys.stderr)
-        return
-    for form in program.forms:
-        pprint(form)
-    # TODO: add encoder
+    # Raised from below the interpreter: a negative Peano literal, a memory
+    # too small for its contents, or a recursion too deep for Python.
+    except (ValueError, RuntimeError, RecursionError) as e:
+        print(f"error: {e}", file=sys.stderr)
 
 
 def read_source() -> str:
