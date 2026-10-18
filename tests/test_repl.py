@@ -21,34 +21,43 @@ def run_repl(monkeypatch, *lines: str) -> list[str]:
     return prompts
 
 
-def test_prints_parsed_form(monkeypatch, capsys):
+def test_prints_the_value(monkeypatch, capsys):
     run_repl(monkeypatch, "(+ 1 2)")
-    out = capsys.readouterr().out
-    assert "PrimitiveCall(op='+', args=(Integer(value=1), Integer(value=2)))" in out
+    assert capsys.readouterr().out.strip() == "3"
 
 
 def test_unbalanced_input_continues_on_next_line(monkeypatch, capsys):
-    prompts = run_repl(monkeypatch, "(define (f x)", "  (+ x 1))")
-    out = capsys.readouterr().out
+    prompts = run_repl(monkeypatch, "(define (f x)", "  (+ x 1))", "(f 2)")
     assert CONTINUATION_PROMPT in prompts
-    assert out.count("Define(name='f'") == 1
+    # The definition prints nothing, and is made once.
+    assert capsys.readouterr().out.strip() == "3"
 
 
-def test_prints_every_form_on_a_line(monkeypatch, capsys):
+def test_evaluates_every_form_on_a_line(monkeypatch, capsys):
     run_repl(monkeypatch, "(define x 1) x")
-    out = capsys.readouterr().out
-    assert "Define(name='x', value=Integer(value=1))" in out
-    assert "Variable(name='x')" in out
+    assert capsys.readouterr().out.strip() == "1"
+
+
+def test_definitions_last_from_one_input_to_the_next(monkeypatch, capsys):
+    run_repl(monkeypatch, "(define x 5)", "(+ x 1)")
+    assert capsys.readouterr().out.strip() == "6"
 
 
 def test_parse_error_is_reported_without_location_and_repl_continues(
     monkeypatch, capsys
 ):
-    run_repl(monkeypatch, "(if 1 2)", "x")
+    run_repl(monkeypatch, "(if 1 2)", "42")
     captured = capsys.readouterr()
     assert captured.err.startswith("unexpected ')', expected an expression")
     assert ":1:" not in captured.err
-    assert "Variable(name='x')" in captured.out
+    assert captured.out.strip() == "42"
+
+
+def test_evaluation_error_is_reported_and_repl_continues(monkeypatch, capsys):
+    run_repl(monkeypatch, "y", "42")
+    captured = capsys.readouterr()
+    assert captured.err == "unbound variable: y\n"
+    assert captured.out.strip() == "42"
 
 
 def test_commands_still_work(monkeypatch, capsys):

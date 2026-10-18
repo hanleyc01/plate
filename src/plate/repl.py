@@ -2,15 +2,19 @@
 
 import readline  # noqa: F401  (gives input() line editing and history)
 import sys
+import tempfile
+import webbrowser
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 from typing import Literal, Self, override
 
-from . import memory, syntax
+from . import graph, memory, syntax
 from .encoder.encoder import Encoder
 from .interpreter.interpreter import InterpreterError
 from .interpreter.vsainterp import VSAInterpreter
 from .parser import ParseError, parse
+from .trace import Trace, Tracer
 from .vsa.hrr import HRR, Scheme
 from .vsa.hrr import SCHEMES as VECTOR_SCHEMES
 
@@ -20,6 +24,9 @@ type ListScheme = Literal["rfp", "kanerva"]
 INTEGER_SCHEMES: tuple[IntegerScheme, ...] = ("list", "residue")
 LIST_SCHEMES: tuple[ListScheme, ...] = ("rfp", "kanerva")
 DEFAULT_DIM = 2048
+
+GRAPH_PATH = Path(tempfile.gettempdir()) / "plate-graph.html"
+"""Where `]graph` writes its page, replaced each time."""
 
 PROMPT = "plate> "
 CONTINUATION_PROMPT = "  ... "
@@ -84,8 +91,10 @@ class ReplState:
         """
         if self.interpreter is not None:
             self.interpreter = None
-            print("note: interpreter reset; earlier definitions are gone",
-                  file=sys.stderr)
+            print(
+                "note: interpreter reset; earlier definitions are gone",
+                file=sys.stderr,
+            )
 
 
 class CommandError(Exception):
@@ -94,9 +103,7 @@ class CommandError(Exception):
 
 def _choose[T: str](args: list[str], choices: tuple[T, ...], command: str) -> T:
     if len(args) != 1 or args[0] not in choices:
-        raise CommandError(
-            f"usage: {COMMAND_PREFIX}{command} {'|'.join(choices)}"
-        )
+        raise CommandError(f"usage: {COMMAND_PREFIX}{command} {'|'.join(choices)}")
     return next(choice for choice in choices if choice == args[0])
 
 
@@ -173,6 +180,49 @@ def cmd_dim(state: ReplState, args: list[str]) -> None:
         state.reset()
 
 
+def _graph(state: ReplState, args: list[str], command: str, value: bool) -> None:
+    """Trace a program, or the value it evaluates to, and open the drawing."""
+    if not args:
+        raise CommandError(f"usage: {COMMAND_PREFIX}{command} EXPR")
+    source = " ".join(args)
+    try:
+        program = parse(source)
+        interpreter = state.get_interpreter()
+        encoded = (
+            interpreter.eval(program) if value else interpreter.encoder.encode(program)
+        )
+        trace = Tracer(interpreter.encoder).trace(encoded, interpreter.env.define_mem)
+    except (ParseError, InterpreterError) as e:
+        raise CommandError(str(e)) from e
+    except (ValueError, RuntimeError, RecursionError) as e:
+        raise CommandError(f"error: {e}") from e
+
+    _open(trace, source)
+
+
+def _open(trace: Trace, title: str) -> None:
+    """Write the page drawing `trace` and open it in a browser."""
+    path = graph.write(trace, title, GRAPH_PATH)
+    print(f"wrote {path}")
+    _ = webbrowser.open(path.as_uri())
+
+
+def cmd_graph(state: ReplState, args: list[str]) -> None:
+    _graph(state, args, "graph", value=False)
+
+
+def cmd_graph_value(state: ReplState, args: list[str]) -> None:
+    _graph(state, args, "graph-value", value=True)
+
+
+def cmd_env(state: ReplState, args: list[str]) -> None:
+    if args:
+        raise CommandError(f"usage: {COMMAND_PREFIX}env")
+    interpreter = state.get_interpreter()
+    trace = Tracer(interpreter.encoder).trace_environment(interpreter.env.define_mem)
+    _open(trace, "the environment")
+
+
 COMMANDS: dict[str, Command] = {
     "help": Command(
         cmd_help,
@@ -208,6 +258,21 @@ COMMANDS: dict[str, Command] = {
         cmd_dim,
         f"{COMMAND_PREFIX}dim [N]",
         "Set the dimension of vector-symbols, or show it if no argument is given",
+    ),
+    "graph": Command(
+        cmd_graph,
+        f"{COMMAND_PREFIX}graph EXPR",
+        "Draw how EXPR is encoded, and what its variables are bound to",
+    ),
+    "graph-value": Command(
+        cmd_graph_value,
+        f"{COMMAND_PREFIX}graph-value EXPR",
+        "Evaluate EXPR, keeping its definitions, and draw how its value is encoded",
+    ),
+    "env": Command(
+        cmd_env,
+        f"{COMMAND_PREFIX}env",
+        "Draw the definitions made so far, and how full the memories are",
     ),
 }
 
@@ -263,10 +328,10 @@ def evaluate(source: str, state: ReplState) -> None:
 
 
 def read_source() -> str:
-    """Read one command line, or source lines until the parentheses balance."""
+    """Read lines until the parentheses balance, so that a program, or a
+    command given one such as `]graph`, can span several lines.
+    """
     source = input(PROMPT).strip()
-    if source.startswith(COMMAND_PREFIX):
-        return source
     # The grammar has no strings or comments, so counting parens is exact.
     while source.count("(") > source.count(")"):
         source += "\n" + input(CONTINUATION_PROMPT)

@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encoding Graph</title>
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --panel: #ffffff;
+    --ink: #1d1d1b;
+    --muted: #6b6b66;
+    --line: #d9d8d2;
+    --edge: #a3a29b;
+    --node: #ffffff;
+    --cell: #ecebe6;
+    --ok: #1f7a5a;
+    --ok-bg: #e3f2ec;
+    --weak: #a8650a;
+    --weak-bg: #fbefd9;
+    --lost: #b3261e;
+    --lost-bg: #fbe4e2;
+    --accent: #3d5aa8;
+    --accent-bg: #e6ebf7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161615;
+      --panel: #1f1f1d;
+      --ink: #ecebe6;
+      --muted: #9d9c95;
+      --line: #34332f;
+      --edge: #6b6a64;
+      --node: #262624;
+      --cell: #2e2d2a;
+      --ok: #5cc49a;
+      --ok-bg: #173329;
+      --weak: #e0a447;
+      --weak-bg: #3a2c14;
+      --lost: #f07a72;
+      --lost-bg: #3d1d1a;
+      --accent: #8ea6ec;
+      --accent-bg: #222b45;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161615;
+    --panel: #1f1f1d;
+    --ink: #ecebe6;
+    --muted: #9d9c95;
+    --line: #34332f;
+    --edge: #6b6a64;
+    --node: #262624;
+    --cell: #2e2d2a;
+    --ok: #5cc49a;
+    --ok-bg: #173329;
+    --weak: #e0a447;
+    --weak-bg: #3a2c14;
+    --lost: #f07a72;
+    --lost-bg: #3d1d1a;
+    --accent: #8ea6ec;
+    --accent-bg: #222b45;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: grid;
+    grid-template-rows: auto 1fr;
+    overflow: hidden;
+  }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+
+  header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    align-items: center;
+  }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  .source {
+    font-size: 13px;
+    color: var(--muted);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    font-size: 12px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .chip b { color: var(--ink); font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .segmented button, .plain {
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 12px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+  .plain { border: 1px solid var(--line); border-radius: 8px; }
+  label.toggle { font-size: 13px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; }
+
+  #focusbar {
+    display: none;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 16px;
+    background: var(--accent-bg);
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  #focusbar.shown { display: flex; }
+
+  main { position: relative; min-height: 0; display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr; }
+  #canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; grid-row: 2; }
+  #canvas.dragging { cursor: grabbing; }
+  aside {
+    grid-row: 1 / -1;
+    grid-column: 2;
+    border-left: 1px solid var(--line);
+    background: var(--panel);
+    padding: 14px 16px;
+    overflow-y: auto;
+    font-size: 13px;
+  }
+  #focusbar { grid-column: 1; grid-row: 1; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 18px 0 8px; }
+  aside h2:first-child { margin-top: 0; }
+  .legend { display: grid; gap: 6px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; border: 1.5px solid; }
+  .ok { color: var(--ok); }
+  .weak { color: var(--weak); }
+  .lost { color: var(--lost); }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .meter { height: 6px; border-radius: 3px; background: var(--line); position: relative; margin-top: 4px; }
+  .meter span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+  .meter i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: 0.5; }
+  .hint { color: var(--muted); }
+  .linkkey { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--accent); vertical-align: middle; margin-right: 6px; }
+  .linkkey.dashed { border-top-style: dashed; }
+
+  svg text { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; fill: var(--ink); }
+  .n rect, .n circle { stroke-width: 1.5; }
+  .n { cursor: pointer; }
+  .n.selected rect, .n.selected circle { stroke-width: 3; }
+  .e { fill: none; stroke: var(--edge); stroke-width: 1.4; }
+  .e.body { stroke-dasharray: 3 3; }
+  .e.ok { stroke: var(--ok); }
+  .e.weak { stroke: var(--weak); stroke-width: 2; }
+  .e.lost { stroke: var(--lost); stroke-width: 2.4; }
+  .elabel { font-size: 10.5px; fill: var(--muted); }
+  .role { font-size: 10px; fill: var(--muted); }
+  .link { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0.45; pointer-events: none; }
+  .link.parameter { stroke-dasharray: 5 4; }
+  .link.weak { stroke: var(--weak); }
+  .link.lost { stroke: var(--lost); }
+  .link.hot { opacity: 1; stroke-width: 2.4; }
+  .unbound circle { fill: var(--lost-bg); stroke: var(--lost); stroke-width: 1.5; }
+  .unbound text { fill: var(--lost); font-size: 11px; font-weight: 700; }
+  .envtitle { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 11px; letter-spacing: 0.06em; fill: var(--muted); }
+  .def { cursor: pointer; }
+  .def.focused rect { stroke-width: 3; stroke: var(--accent); }
+  .def.hot rect { stroke-width: 2.6; }
+  .canvas-hint { font-family: ui-sans-serif, system-ui, sans-serif; font-size: 14px; fill: var(--muted); }
+
+  @media (max-width: 720px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+    aside { grid-row: 3; grid-column: 1; border-left: 0; border-top: 1px solid var(--line); max-height: 40vh; }
+    .controls { margin-left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div style="min-width: 0; max-width: 100%;">
+    <h1>Encoding graph</h1>
+    <div class="source mono" id="source"></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="controls">
+    <div class="segmented" role="group" aria-label="View">
+      <button type="button" data-view="syntax" aria-pressed="true">Syntax</button>
+      <button type="button" data-view="cells" aria-pressed="false">Cells</button>
+    </div>
+    <label class="toggle"><input type="checkbox" id="bindings" checked> Bindings</label>
+    <label class="toggle"><input type="checkbox" id="scores"> Edge scores</label>
+    <button type="button" class="plain" id="fit">Fit</button>
+  </div>
+</header>
+<main>
+  <div id="focusbar">
+    <span id="focuslabel"></span>
+    <button type="button" class="plain" id="back"></button>
+  </div>
+  <svg id="canvas" aria-label="Graph of the encoding"><g id="world"></g></svg>
+  <aside>
+    <h2>Summary</h2>
+    <dl id="summary"></dl>
+    <h2>Memory</h2>
+    <dl id="memory"></dl>
+    <p class="hint" style="margin: 8px 0 0">Every stored vector-symbol is a candidate in every cleanup, so the more there are against the dimension, the nearer the runner-up comes to the right answer.</p>
+    <h2>Legend</h2>
+    <div class="legend">
+      <div><span class="swatch" style="border-color: var(--ok); background: var(--ok-bg)"></span><span class="ok">Clear</span> &mdash; at least twice the threshold</div>
+      <div><span class="swatch" style="border-color: var(--weak); background: var(--weak-bg)"></span><span class="weak">Weak</span> &mdash; above it, but under twice</div>
+      <div><span class="swatch" style="border-color: var(--lost); background: var(--lost-bg)"></span><span class="lost">Lost</span> &mdash; at or below the threshold</div>
+      <div><span class="linkkey"></span>bound to a definition</div>
+      <div><span class="linkkey dashed"></span>bound to a parameter, at call time</div>
+      <div class="hint">In the Syntax view a box is coloured by the weakest score anywhere in its own cells, which that view hides. Bindings are where a variable would be found with no caller in between; under dynamic scoping a caller's own binding of the name would come first.</div>
+    </div>
+    <h2>Selected</h2>
+    <div id="details" class="hint">Hover or click a node.</div>
+  </aside>
+</main>
+
+<script id="trace-data" type="application/json">/*@@TRACE@@*/</script>
+<script id="title-data" type="application/json">/*@@TITLE@@*/</script>
+<script>
+"use strict";
+
+const data = JSON.parse(document.getElementById("trace-data").textContent);
+const title = JSON.parse(document.getElementById("title-data").textContent);
+const T = data.threshold;
+const env = data.environment || [];
+
+const SVG = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("canvas");
+const world = document.getElementById("world");
+let view = "syntax";
+let focus = null;       // null for the expression, or an index into `env`
+let selected = null;
+let G = null;           // the graph in focus, indexed
+let current = null;     // its layout
+
+function index(t) {
+  const kids = new Map(), incoming = new Map();
+  for (const e of t.edges) {
+    if (!kids.has(e.source)) kids.set(e.source, []);
+    kids.get(e.source).push(e);
+    incoming.set(e.target, e);
+  }
+  return { nodes: t.nodes, edges: t.edges, kids, incoming };
+}
+
+// ---------- scores ----------
+
+function status(score) {
+  if (score === null || score === undefined) return "none";
+  if (score <= T) return "lost";
+  return score < 2 * T ? "weak" : "ok";
+}
+
+function nodeScore(n) {
+  if (n.kind === "lost") return -Infinity;
+  if (view === "syntax" && n.detail.weakest != null) return n.detail.weakest;
+  return n.score;
+}
+
+function entryScore(d) {
+  const s = [d.score, d.name_score].filter((x) => x !== null && x !== undefined);
+  return s.length ? Math.min(...s) : null;
+}
+
+const fmt = (x) => (x === null || x === undefined ? "—" : Number(x).toFixed(3));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---------- the tree for each view ----------
+
+// Syntax view: cells and nils are folded away, so each node's children are
+// the items its cells held, reached through the weakest edge on the way.
+function syntaxChildren(id) {
+  const out = [];
+  const visit = (from, floor) => {
+    for (const e of G.kids.get(from) || []) {
+      const c = G.nodes[e.target];
+      const score = e.score === null ? floor : (floor === null ? e.score : Math.min(floor, e.score));
+      if (c.kind === "cell" || c.kind === "nil") visit(c.id, score);
+      else out.push({ id: c.id, score, role: "item" });
+    }
+  };
+  visit(id, null);
+  return out;
+}
+
+function cellChildren(id) {
+  return (G.kids.get(id) || []).map((e) => ({ id: e.target, score: e.score, role: e.role }));
+}
+
+const childrenOf = (id) => (view === "syntax" ? syntaxChildren(id) : cellChildren(id));
+
+// ---------- layout ----------
+
+const LEVEL = 74;
+const GAP = 14;
+const ENV_GAP = 140;
+const DEF_H = 30;
+const DEF_STEP = 42;
+const measureText = (() => {
+  const ctx = document.createElement("canvas").getContext("2d");
+  ctx.font = '12px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+  return (s) => ctx.measureText(s).width;
+})();
+
+function shape(n) {
+  if (view === "cells" && n.kind === "cell") return { w: 22, h: 22, round: true };
+  if (n.kind === "nil") return { w: measureText("nil") + 18, h: 22 };
+  return { w: Math.max(40, measureText(n.label) + 20), h: 28 };
+}
+
+function layout() {
+  const tree = new Map(), req = new Map(), pos = new Map();
+  if (G.nodes.length) {
+    const build = (id) => {
+      const ch = childrenOf(id);
+      tree.set(id, ch);
+      let span = 0;
+      ch.forEach((c, i) => { span += build(c.id) + (i ? GAP : 0); });
+      const r = Math.max(shape(G.nodes[id]).w, span);
+      req.set(id, r);
+      return r;
+    };
+    build(0);
+    const place = (id, left, depth) => {
+      const r = req.get(id);
+      pos.set(id, { x: left + r / 2, y: depth * LEVEL });
+      const ch = tree.get(id);
+      let span = 0;
+      ch.forEach((c, i) => { span += req.get(c.id) + (i ? GAP : 0); });
+      let x = left + (r - span) / 2;
+      for (const c of ch) { place(c.id, x, depth + 1); x += req.get(c.id) + GAP; }
+    };
+    place(0, 0, 0);
+  }
+
+  // The environment, as a column to the right of the tree.
+  const envX = G.nodes.length ? req.get(0) + ENV_GAP : 0;
+  const defs = env.map((d, i) => {
+    const text = `${d.name} = ${d.summary}`;
+    return { i, text, x: envX, y: i * DEF_STEP, w: measureText(text) + 24 };
+  });
+  return { tree, pos, defs, envX };
+}
+
+// ---------- drawing ----------
+
+function el(name, attrs, parent) {
+  const node = document.createElementNS(SVG, name);
+  for (const [k, v] of Object.entries(attrs)) if (v !== null && v !== undefined) node.setAttribute(k, v);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+const showScores = () => document.getElementById("scores").checked;
+const showBindings = () => document.getElementById("bindings").checked;
+const FILL = { ok: "var(--ok-bg)", weak: "var(--weak-bg)", lost: "var(--lost-bg)", none: "var(--node)" };
+const STROKE = { ok: "var(--ok)", weak: "var(--weak)", lost: "var(--lost)", none: "var(--edge)" };
+
+const linksFrom = new Map();  // node id -> its binding link elements
+const defEls = new Map();     // env index -> its box
+
+function draw() {
+  world.replaceChildren();
+  linksFrom.clear();
+  defEls.clear();
+  current = layout();
+  const { tree, pos, defs } = current;
+  const edges = el("g", {}, world);
+  const links = el("g", {}, world);
+  const labels = el("g", {}, world);
+  const boxes = el("g", {}, world);
+
+  // tree edges
+  for (const [id, ch] of tree) {
+    const p = pos.get(id);
+    const ph = shape(G.nodes[id]).h;
+    for (const c of ch) {
+      const q = pos.get(c.id);
+      const y1 = p.y + ph / 2, y2 = q.y - shape(G.nodes[c.id]).h / 2, my = (y1 + y2) / 2;
+      const st = c.role === "body" ? "none" : status(c.score);
+      el("path", { d: `M${p.x},${y1} C${p.x},${my} ${q.x},${my} ${q.x},${y2}`, class: `e ${c.role} ${st}` }, edges);
+      if (view === "cells" && c.role !== "body") {
+        el("text", { x: (p.x + q.x) / 2 + 4, y: my - 2, class: "role" }, labels).textContent = c.role;
+      }
+      if (showScores() && c.score !== null && c.score !== undefined) {
+        el("text", { x: (p.x + q.x) / 2 + 4, y: my + 10, class: "elabel" }, labels).textContent = Number(c.score).toFixed(2);
+      }
+    }
+  }
+
+  // tree nodes
+  for (const [id] of tree) {
+    const n = G.nodes[id];
+    const p = pos.get(id);
+    const s = shape(n);
+    const st = status(nodeScore(n));
+    const g = el("g", { class: `n${selected === id ? " selected" : ""}`, transform: `translate(${p.x},${p.y})`, tabindex: 0 }, boxes);
+    const fill = n.kind === "cell" ? "var(--cell)" : FILL[st];
+    const stroke = n.kind === "cell" ? "var(--edge)" : STROKE[st];
+    if (s.round) {
+      el("circle", { r: s.w / 2, fill, stroke }, g);
+    } else {
+      el("rect", {
+        x: -s.w / 2, y: -s.h / 2, width: s.w, height: s.h,
+        rx: n.kind === "nil" ? s.h / 2 : (n.kind === "atom" ? 4 : 7),
+        fill, stroke,
+        "stroke-dasharray": n.kind === "lost" ? "4 3" : (n.kind === "parameters" ? "2 2" : null),
+      }, g);
+      const t = el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, g);
+      t.textContent = n.label;
+      if (n.kind === "atom" || n.kind === "nil") t.setAttribute("fill", "var(--muted)");
+    }
+    g.addEventListener("mouseenter", () => { hot(id, true); if (selected === null) details(id); });
+    g.addEventListener("mouseleave", () => hot(id, false));
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); select(selected === id ? null : id); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(id); } });
+  }
+
+  // the environment
+  if (defs.length) {
+    el("text", { x: current.envX, y: -26, class: "envtitle" }, labels).textContent = "ENVIRONMENT";
+  } else if (!G.nodes.length) {
+    el("text", { x: 0, y: 0, class: "canvas-hint" }, labels).textContent = "Nothing is defined yet.";
+  }
+  if (!G.nodes.length && defs.length && focus === null) {
+    el("text", { x: current.envX, y: defs.length * DEF_STEP + 12, class: "canvas-hint" }, labels).textContent = "Click a definition to see its graph.";
+  }
+  for (const d of defs) {
+    const st = status(entryScore(env[d.i]));
+    const g = el("g", { class: `def${focus === d.i ? " focused" : ""}`, transform: `translate(${d.x},${d.y})`, tabindex: 0 }, boxes);
+    el("rect", { x: 0, y: -DEF_H / 2, width: d.w, height: DEF_H, rx: 7, fill: FILL[st], stroke: STROKE[st] }, g);
+    el("text", { x: 12, y: 0, "dominant-baseline": "central" }, g).textContent = d.text;
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); setFocus(focus === d.i ? null : d.i); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setFocus(focus === d.i ? null : d.i); } });
+    g.addEventListener("mouseenter", () => { if (selected === null) definitionDetails(d.i); });
+    defEls.set(d.i, g);
+  }
+
+  // binding links
+  if (showBindings()) {
+    for (const [id] of tree) {
+      const b = G.nodes[id].detail.binding;
+      if (!b) continue;
+      const p = pos.get(id);
+      const s = shape(G.nodes[id]);
+      const made = [];
+      if (b.scope === "unbound") {
+        const g = el("g", { class: "unbound", transform: `translate(${p.x + s.w / 2 + 12},${p.y - s.h / 2})` }, boxes);
+        el("circle", { r: 7 }, g);
+        el("text", { "text-anchor": "middle", "dominant-baseline": "central" }, g).textContent = "?";
+        continue;
+      }
+      if (b.scope === "global") {
+        const d = defs[b.target];
+        if (!d) continue;
+        const x1 = p.x + s.w / 2, y1 = p.y, x2 = d.x, y2 = d.y;
+        const mx = (x1 + x2) / 2;
+        made.push(el("path", { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, class: `link ${status(b.score)}` }, links));
+      } else {
+        const q = pos.get(b.target);
+        if (!q) continue;
+        const t = shape(G.nodes[b.target]);
+        const x1 = p.x, y1 = p.y - s.h / 2, x2 = q.x, y2 = q.y + t.h / 2;
+        const bend = Math.max(40, Math.abs(x2 - x1) * 0.25);
+        made.push(el("path", { d: `M${x1},${y1} C${x1},${y1 - bend} ${x2},${y2 + bend} ${x2},${y2}`, class: `link ${b.scope}` }, links));
+      }
+      linksFrom.set(id, made);
+    }
+  }
+  applyTransform();
+}
+
+function hot(id, on) {
+  for (const l of linksFrom.get(id) || []) l.classList.toggle("hot", on);
+  const b = G.nodes[id].detail.binding;
+  if (b && b.scope === "global" && defEls.has(b.target)) defEls.get(b.target).classList.toggle("hot", on);
+}
+
+// ---------- details panel ----------
+
+function meter(score) {
+  if (score === null || score === undefined || !isFinite(score)) return "";
+  const color = { ok: "var(--ok)", weak: "var(--weak)", lost: "var(--lost)" }[status(score)];
+  const pct = Math.max(0, Math.min(1, score)) * 100;
+  return `<div class="meter"><span style="width:${pct}%;background:${color}"></span><i style="left:${Math.min(T, 1) * 100}%" title="threshold"></i></div>`;
+}
+
+function bindingText(b) {
+  switch (b.scope) {
+    case "global": {
+      const d = env[b.target];
+      const runner = b.runner_up ? `<br><span class="hint">runner-up <code>${esc(b.runner_up)}</code> at ${fmt(b.runner_up_score)}</span>` : "";
+      return `definition <code>${esc(d ? d.name : "?")}</code> at ${fmt(b.score)}${meter(b.score)}${runner}`;
+    }
+    case "parameter":
+      return `a parameter of the enclosing lambda, bound by its caller at call time`;
+    case "program":
+      return `defined earlier in this program, at ${fmt(b.score)}`;
+    default:
+      return `<span class="lost">unbound here</span><br><span class="hint">under dynamic scoping a caller may still bind it</span>`;
+  }
+}
+
+function rowsHTML(rows) {
+  return `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+}
+
+function details(id) {
+  const box = document.getElementById("details");
+  if (id === null) { box.className = "hint"; box.textContent = "Hover or click a node."; return; }
+  const n = G.nodes[id];
+  const e = G.incoming.get(id);
+  const d = n.detail;
+  const rows = [["kind", n.kind], ["label", `<code>${esc(n.label)}</code>`]];
+  const scoreName = { node: "tag score", parameters: "marker score", atom: "name score", nil: "nil score", lost: "best score" }[n.kind];
+  if (scoreName) rows.push([scoreName, `${fmt(n.score)}${meter(n.score)}`]);
+  if (d.value_score !== undefined) rows.push(["value score", `${fmt(d.value_score)}${meter(d.value_score)}`]);
+  if (d.binding) rows.push(["bound to", bindingText(d.binding)]);
+  if (d.weakest !== undefined) rows.push(["weakest inside", `${fmt(d.weakest)}${meter(d.weakest)}`]);
+  if (d.runner_up !== undefined) rows.push(["runner-up tag", `<code>${esc(d.runner_up)}</code> ${fmt(d.runner_up_score)}`], ["margin", fmt(d.margin)]);
+  if (d.nil_score !== undefined) rows.push(["similarity to nil", fmt(d.nil_score)]);
+  if (e) rows.push(["reached by", `${e.role}${e.score === null ? " (exact)" : ` at ${fmt(e.score)}`}`]);
+  rows.push(["norm", fmt(n.norm)]);
+  box.className = "";
+  box.innerHTML = rowsHTML(rows);
+}
+
+function definitionDetails(i) {
+  const d = env[i];
+  const box = document.getElementById("details");
+  box.className = "";
+  box.innerHTML = rowsHTML([
+    ["definition", `<code>${esc(d.name)}</code>`],
+    ["value", `<code>${esc(d.summary)}</code>`],
+    ["name score", `${fmt(d.name_score)}${meter(d.name_score)}`],
+    ["weakest in value", `${fmt(d.score)}${meter(d.score)}`],
+    ["", `<span class="hint">Click to ${focus === i ? "return" : "see its graph"}.</span>`],
+  ]);
+}
+
+function select(id) {
+  selected = id;
+  details(id);
+  draw();
+}
+
+// ---------- summary, memory, focus ----------
+
+function summary() {
+  const s = data.settings;
+  document.getElementById("source").textContent = title;
+  document.getElementById("source").title = title;
+  document.getElementById("chips").innerHTML = [
+    ["vsa", s.vsa], ["dim", s.dim], ["integers", s.integers], ["lists", s.lists], ["pointers", s.pointers ? "on" : "off"],
+  ].map(([k, v]) => `<span class="chip">${k} <b>${esc(v)}</b></span>`).join("");
+
+  const scored = [];
+  for (const n of G.nodes) {
+    if (n.score !== null) scored.push([n.score, n]);
+    if (n.detail.value_score != null) scored.push([n.detail.value_score, n]);
+  }
+  for (const e of G.edges) if (e.score !== null) scored.push([e.score, G.nodes[e.target]]);
+  const lost = G.nodes.filter((n) => n.kind === "lost").length;
+  const unbound = G.nodes.filter((n) => n.detail.binding && n.detail.binding.scope === "unbound").length;
+  const weakest = scored.reduce((a, b) => (b[0] < a[0] ? b : a), [Infinity, null]);
+  const rows = [
+    ["showing", focus === null ? (G.nodes.length ? "the expression" : "the environment") : `<code>${esc(env[focus].name)}</code>`],
+    ["vector-symbols", G.nodes.length],
+    ["lost", `<span class="${lost ? "lost" : "ok"}">${lost}</span>`],
+    ["unbound", `<span class="${unbound ? "lost" : "ok"}">${unbound}</span>`],
+    ["threshold", fmt(T)],
+    ["weakest score", weakest[1] ? `<span class="${status(weakest[0])}">${fmt(weakest[0])}</span> at <code>${esc(weakest[1].label)}</code>` : "—"],
+  ];
+  document.getElementById("summary").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+function memoryPanel() {
+  const m = data.memory || {};
+  const fill = (count) => {
+    const frac = count / m.dim;
+    const color = frac < 0.25 ? "var(--ok)" : frac < 0.5 ? "var(--weak)" : "var(--lost)";
+    return `${count} <span class="hint">· ${(100 * frac).toFixed(1)}% of dim</span><div class="meter"><span style="width:${Math.min(1, frac) * 100}%;background:${color}"></span></div>`;
+  };
+  const rows = [];
+  if (m.cleanup !== undefined) rows.push(["cleanup", fill(m.cleanup)]);
+  if (m.pointers !== undefined) rows.push(["pointers", fill(m.pointers)]);
+  if (m.definitions !== undefined) rows.push(["definitions", m.definitions]);
+  document.getElementById("memory").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+function setFocus(f) {
+  focus = f;
+  G = index(f === null ? data : env[f].trace);
+  selected = null;
+  details(null);
+  const bar = document.getElementById("focusbar");
+  bar.classList.toggle("shown", f !== null);
+  if (f !== null) {
+    document.getElementById("focuslabel").innerHTML = `Definition <code>${esc(env[f].name)}</code> = <code>${esc(env[f].summary)}</code>`;
+    document.getElementById("back").textContent = data.nodes.length ? "Back to the expression" : "Back to the environment";
+  }
+  summary();
+  draw();
+  fit();
+}
+
+// ---------- pan and zoom ----------
+
+const tf = { k: 1, x: 0, y: 0 };
+function applyTransform() { world.setAttribute("transform", `translate(${tf.x},${tf.y}) scale(${tf.k})`); }
+
+function fit() {
+  const box = world.getBBox();
+  const r = svg.getBoundingClientRect();
+  if (!box.width || !r.width) return;
+  const pad = 32;
+  const READABLE = 0.6;
+  const whole = Math.min(1.25, (r.width - 2 * pad) / box.width, (r.height - 2 * pad) / box.height);
+  tf.k = Math.max(whole, READABLE);
+  const root = current && current.pos.get(0);
+  if (whole >= READABLE || !root) {
+    tf.x = whole >= READABLE ? (r.width - box.width * tf.k) / 2 - box.x * tf.k : pad - box.x * tf.k;
+  } else {
+    // Too big to show whole and still read: start at the root, legibly.
+    tf.x = r.width / 2 - root.x * tf.k;
+  }
+  tf.y = pad - box.y * tf.k;
+  applyTransform();
+}
+
+svg.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const r = svg.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const k = Math.min(6, Math.max(0.05, tf.k * Math.exp(-ev.deltaY * 0.0015)));
+  tf.x = mx - ((mx - tf.x) * k) / tf.k;
+  tf.y = my - ((my - tf.y) * k) / tf.k;
+  tf.k = k;
+  applyTransform();
+}, { passive: false });
+
+// Dragging starts only on empty canvas: capturing the pointer would otherwise
+// send a node's click to the canvas instead.
+let drag = null;
+let dragged = false;
+svg.addEventListener("pointerdown", (ev) => {
+  if (ev.target.closest(".n, .def")) return;
+  drag = { x: ev.clientX - tf.x, y: ev.clientY - tf.y, startX: ev.clientX, startY: ev.clientY };
+  dragged = false;
+  svg.setPointerCapture(ev.pointerId);
+  svg.classList.add("dragging");
+});
+svg.addEventListener("pointermove", (ev) => {
+  if (!drag) return;
+  tf.x = ev.clientX - drag.x;
+  tf.y = ev.clientY - drag.y;
+  if (Math.abs(ev.clientX - drag.startX) + Math.abs(ev.clientY - drag.startY) > 4) dragged = true;
+  applyTransform();
+});
+svg.addEventListener("pointerup", () => { drag = null; svg.classList.remove("dragging"); });
+svg.addEventListener("click", (ev) => {
+  if (!dragged && !ev.target.closest(".n, .def") && selected !== null) select(null);
+});
+
+// ---------- controls ----------
+
+function setView(v) {
+  view = v;
+  for (const o of document.querySelectorAll("[data-view]")) o.setAttribute("aria-pressed", String(o.dataset.view === v));
+}
+for (const b of document.querySelectorAll("[data-view]")) {
+  b.addEventListener("click", () => { setView(b.dataset.view); draw(); fit(); });
+}
+document.getElementById("scores").addEventListener("change", draw);
+document.getElementById("bindings").addEventListener("change", draw);
+document.getElementById("fit").addEventListener("click", fit);
+document.getElementById("back").addEventListener("click", () => setFocus(null));
+window.addEventListener("resize", fit);
+
+// `#cells` opens the Cells view, and `#def=NAME` opens a definition.
+const hash = new URLSearchParams(location.hash.slice(1));
+if (hash.has("cells")) setView("cells");
+memoryPanel();
+const start = env.findIndex((d) => d.name === hash.get("def"));
+setFocus(start >= 0 ? start : null);
+</script>
+</body>
+</html>

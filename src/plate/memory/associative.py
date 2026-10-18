@@ -135,6 +135,38 @@ class Associative[T: np.inexact[Any]]:
 
         return self._values.get(found[0])
 
+    def nearest(self, key: npt.NDArray[T]) -> tuple[npt.NDArray[T], float] | None:
+        """The value of the key most similar to `key`, and how well it matched.
+
+        Unlike `deref`, no match is turned away for scoring below `theta`, so
+        that a caller can see how close a failed lookup came.
+
+        Args:
+            key (npt.NDArray): The key vector to compare against.
+
+        Returns:
+            A copy of the nearest key's value and its activation, which is 1
+            for an exact match, or `None` if the memory is empty.
+        """
+        cast = self._cast(key)
+        index = self._exact.get(cast.tobytes())
+
+        if index is not None:
+            return self._values.get(index), 1.0
+
+        found = self._keys.nearest(cast)
+
+        if found is None:
+            return None
+
+        return self._values.get(found[0]), found[1]
+
+    def items(self) -> list[tuple[npt.NDArray[T], npt.NDArray[T]]]:
+        """Every stored key and its value, in the order they were first
+        associated. Each is a copy.
+        """
+        return [(self._keys.get(i), self._values.get(i)) for i in range(len(self))]
+
 
 @dataclass(eq=False)
 class VSAAssociative[V: VSA[Any]]:
@@ -231,3 +263,34 @@ class VSAAssociative[V: VSA[Any]]:
         trace = self._mem.deref(ptr.data)
 
         return None if trace is None else self.vsa.from_array(trace)
+
+    def nearest(self, ptr: V) -> tuple[V, float] | None:
+        """Dereference a semantic pointer along with how well it matched.
+
+        Callers that must see how close a failed dereference came need the
+        activation, which `VSAAssociative.deref` discards.
+
+        Args:
+            ptr (VSA): The semantic pointer to dereference.
+
+        Returns:
+            The vector-symbol associated with the nearest stored pointer and
+            its activation, or `None` if the memory is empty.
+        """
+        found = self._mem.nearest(ptr.data)
+
+        if found is None:
+            return None
+
+        trace, activation = found
+
+        return self.vsa.from_array(trace), activation
+
+    def items(self) -> list[tuple[V, V]]:
+        """Every stored key and the vector-symbol associated with it, in the
+        order they were first associated.
+        """
+        return [
+            (self.vsa.from_array(key), self.vsa.from_array(trace))
+            for key, trace in self._mem.items()
+        ]

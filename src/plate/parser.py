@@ -1,5 +1,7 @@
 """Parse plate source into reader datums or an evaluated-subset AST."""
 
+from typing import override
+
 from lark import Lark, Token, Transformer, v_args
 from lark.exceptions import (
     UnexpectedCharacters,
@@ -46,6 +48,12 @@ _LARK = Lark.open_from_package(
 class ParseError(Exception):
     """A syntax error, with the source position and the offending line."""
 
+    message: str
+    line: int
+    column: int
+    context: str
+    filename: str | None
+
     def __init__(
         self,
         message: str,
@@ -61,6 +69,7 @@ class ParseError(Exception):
         self.context = context
         self.filename = filename
 
+    @override
     def __str__(self) -> str:
         # Source files get a compiler-style location; the REPL only needs the caret.
         if self.filename is None:
@@ -98,7 +107,14 @@ _KEYWORDS = {
 }  # fmt: skip
 
 _PREFIXES = {"QUOTE_MARK", "BACKQUOTE", "COMMA"}
-_DATUM_STARTERS = {"LPAR", "INTEGER", "BOOLEAN", "WORD", "OPERATOR", "DOT"} | _PREFIXES
+_DATUM_STARTERS = {
+    "LPAR",
+    "INTEGER",
+    "BOOLEAN",
+    "WORD",
+    "OPERATOR",
+    "DOT",
+} | _PREFIXES
 
 # Terminals that can begin a datum / an expression. When all of them are
 # expected, the error says "a datum" / "an expression" instead of listing each.
@@ -109,7 +125,15 @@ _STARTERS = (
     ("a datum", _DATUM_STARTERS | _KEYWORDS - {"QUASIQUOTE", "UNQUOTE"}),
     (
         "an expression",
-        {"LPAR", "INTEGER", "BOOLEAN", "WORD", "NIL", "QUOTE_MARK", "BACKQUOTE"},
+        {
+            "LPAR",
+            "INTEGER",
+            "BOOLEAN",
+            "WORD",
+            "NIL",
+            "QUOTE_MARK",
+            "BACKQUOTE",
+        },
     ),
 )
 

@@ -42,9 +42,7 @@ class Encoder[V: vsa.VSA[Any]]:
     dim: int
     cleanup_memory: memory.VSACleanup[V]
     associative_memory: memory.VSAAssociative[V]
-    integer_encoding_scheme: Literal["list", "residue"] = field(
-        default="residue"
-    )
+    integer_encoding_scheme: Literal["list", "residue"] = field(default="residue")
     list_encoding_scheme: Literal["rfp", "kanerva"] = field(default="kanerva")
     permutation: list.Permutation = field(default="random")
     normalize: bool = field(default=False)
@@ -265,9 +263,7 @@ class Encoder[V: vsa.VSA[Any]]:
             case syntax.Symbol():
                 # The codebook is keyed by plain names, which a Variable of the
                 # same name shares, so the Symbol is not stored as the key.
-                return self.encode_name(str(datum)) + self.tag_for(
-                    syntax.Symbol
-                )
+                return self.encode_name(str(datum)) + self.tag_for(syntax.Symbol)
             # () -> nil + __nil
             case ():
                 return self.list.nil + self.tag_for(syntax.Nil)

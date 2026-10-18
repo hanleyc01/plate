@@ -34,10 +34,7 @@ class EvalEnvironment[T: VSA[Any]]:
         """The value bound to `name`, in `locals_` first and then
         `define_mem`, or `None` if it is bound in neither.
         """
-        if (
-            self.locals_ is not None
-            and (local := self.locals_.deref(name)) is not None
-        ):
+        if self.locals_ is not None and (local := self.locals_.deref(name)) is not None:
             return local
 
         return self.define_mem.deref(name)
@@ -214,9 +211,9 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
 
     def boolean(self, value: bool) -> V:
         """The value `#t` or `#f`, tagged as `Encoder.encode_datum` tags it."""
-        return self.encoder.symbols[
-            "#t" if value else "#f"
-        ] + self.encoder.tag_for(syntax.Boolean)
+        return self.encoder.symbols["#t" if value else "#f"] + self.encoder.tag_for(
+            syntax.Boolean
+        )
 
     def nil(self) -> V:
         """The value `nil`, tagged as `Encoder.encode_datum` tags it."""
@@ -239,9 +236,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
             return None
 
         try:
-            return self.decoder.decode_boolean(
-                self.untag(value, syntax.Boolean)
-            )
+            return self.decoder.decode_boolean(self.untag(value, syntax.Boolean))
         except DecodeError as e:
             raise VSAInterpreterError(str(e)) from e
 
@@ -282,9 +277,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         """
         head = self.encoder.list.car(expr)
         if head is None:
-            raise VSAInterpreterError(
-                "car: the head of this cell did not resolve"
-            )
+            raise VSAInterpreterError("car: the head of this cell did not resolve")
         return head
 
     def cdr(self, expr: V, eval_env: EvalEnvironment[V]) -> V:
@@ -302,14 +295,10 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         """
         tail = self.encoder.list.cdr(expr)
         if tail is None:
-            raise VSAInterpreterError(
-                "cdr: the tail of this cell did not resolve"
-            )
+            raise VSAInterpreterError("cdr: the tail of this cell did not resolve")
         return tail
 
-    def arguments(
-        self, rand: V, eval_env: EvalEnvironment[V], arity: int
-    ) -> list[V]:
+    def arguments(self, rand: V, eval_env: EvalEnvironment[V], arity: int) -> list[V]:
         """The values of a primitive's arguments, evaluated left to right.
 
         Args:
@@ -436,10 +425,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
                 return False
 
             lhs_body, rhs_body = self.untag(lhs, cls), self.untag(rhs, cls)
-            if (
-                cls is syntax.Integer
-                and self.encoder.integer_encoding_scheme == "list"
-            ):
+            if cls is syntax.Integer and self.encoder.integer_encoding_scheme == "list":
                 return self.peano_equal(lhs_body, rhs_body)
 
             return self.is_approx_eq(lhs_body, rhs_body)
@@ -565,9 +551,9 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
                 self.expand_template(item, eval_env)
                 for item in self.items(self.untag(template, cls))
             ]
-            return self.encoder.list.from_iterable(
-                expanded
-            ) + self.encoder.tag_for(tuple)
+            return self.encoder.list.from_iterable(expanded) + self.encoder.tag_for(
+                tuple
+            )
 
         return template
 
@@ -628,9 +614,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         x = self.integer_cell(lhs, who)
         y = self.integer_cell(rhs, who)
 
-        op = (
-            peano if self.encoder.integer_encoding_scheme == "list" else residue
-        )
+        op = peano if self.encoder.integer_encoding_scheme == "list" else residue
         return self.integer_value(op(x, y))
 
     # ================= Peano integers =================
@@ -661,9 +645,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         """
         pred = self.encoder.list.car(x)
         if pred is None:
-            raise VSAInterpreterError(
-                "the predecessor of this integer did not resolve"
-            )
+            raise VSAInterpreterError("the predecessor of this integer did not resolve")
         return pred
 
     def peano_equal(self, x: V, y: V) -> bool:
@@ -738,17 +720,13 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
 
     def rhc_add(self, x: V, y: V) -> V:
         """Residue addition, `TRHC.residue_add`."""
-        return self.encoder.vsa_type.from_array(
-            TRHC.residue_add(x.data, y.data)
-        )
+        return self.encoder.vsa_type.from_array(TRHC.residue_add(x.data, y.data))
 
     def rhc_sub(self, x: V, y: V) -> V:
         """Residue subtraction, `TRHC.residue_sub`. The result wraps around modulo
         the period of the moduli, so a "negative" result reads as a large number.
         """
-        return self.encoder.vsa_type.from_array(
-            TRHC.residue_sub(x.data, y.data)
-        )
+        return self.encoder.vsa_type.from_array(TRHC.residue_sub(x.data, y.data))
 
     def rhc_mul(self, x: V, y: V) -> V:
         """Residue multiplication, `TRHC.residue_mul`."""
@@ -967,14 +945,10 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         """
         value = eval_env.lookup(name)
         if value is None:
-            raise VSAInterpreterError(
-                f"unbound variable: {self.describe_name(name)}"
-            )
+            raise VSAInterpreterError(f"unbound variable: {self.describe_name(name)}")
         return value
 
-    def evaluate_primitive_call(
-        self, body: V, eval_env: EvalEnvironment[V]
-    ) -> V:
+    def evaluate_primitive_call(self, body: V, eval_env: EvalEnvironment[V]) -> V:
         """Evaluate a primitive call, `list[op, arg...]` once untagged.
 
         `op` is the untagged name vector of the primitive, so it is matched
@@ -993,15 +967,11 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         op = self.car(body, eval_env)
         rand = self.cdr(body, eval_env)
 
-        name = max(
-            self.primitives, key=lambda name: op.sim(self.encoder.symbols[name])
-        )
+        name = max(self.primitives, key=lambda name: op.sim(self.encoder.symbols[name]))
         if op.sim(self.encoder.symbols[name]) <= memory.noise_threshold(
             self.encoder.dim
         ):
-            raise VSAInterpreterError(
-                f"not a primitive: {self.describe_name(op)}"
-            )
+            raise VSAInterpreterError(f"not a primitive: {self.describe_name(op)}")
 
         return self.primitives[name](rand, eval_env)
 
@@ -1083,9 +1053,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
             case syntax.Sequence | syntax.DefineBlock | syntax.Program:
                 return self.evaluate_sequence(body, eval_env)
             case _:
-                raise VSAInterpreterError(
-                    f"{cls.__name__} cannot be evaluated here"
-                )
+                raise VSAInterpreterError(f"{cls.__name__} cannot be evaluated here")
 
     def decode(self, value: V) -> syntax.Datum | syntax.Lambda:
         """Read a value back as Python data, through `Decoder`.
