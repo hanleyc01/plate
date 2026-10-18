@@ -286,8 +286,11 @@ class Encoder[V: vsa.VSA[Any]]:
             case syntax.Unquote(expr):
                 cell = self.list.from_iterable([self.encode_form(expr)])
                 return cell + self.tag_for(syntax.Unquote)
+            # () holds no Unquote, so it is a plain datum.
+            case ():
+                return self.encode_datum(())
             # (t1 t2 ... tn) -> list[t1, t2, ..., tn] + __list
-            case tuple() if template:
+            case tuple():
                 return self.encode_datum_list(template, self.encode_template)
             # Anything else holds no Unquote, so it is a plain datum.
             case _:

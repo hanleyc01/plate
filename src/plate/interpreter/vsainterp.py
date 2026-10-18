@@ -262,12 +262,12 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         """Whether a value is an integer, under either integer encoding scheme."""
         return self.node_class(value) is syntax.Integer
 
-    def car(self, expr: V, eval_env: EvalEnvironment[V]) -> V:
+    def car(self, expr: V, _eval_env: EvalEnvironment[V]) -> V:
         """Take the head of a list cell, through `Encoder.list.car`.
 
         Args:
         -   expr (VSA): A vector-symbol list cell.
-        -   eval_env (EvalEnv): The encoding environment.
+        -   _eval_env (EvalEnv): The encoding environment.
 
         Returns:
             The head of the cell, cleaned up.
@@ -280,12 +280,12 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
             raise VSAInterpreterError("car: the head of this cell did not resolve")
         return head
 
-    def cdr(self, expr: V, eval_env: EvalEnvironment[V]) -> V:
+    def cdr(self, expr: V, _eval_env: EvalEnvironment[V]) -> V:
         """Take the tail of a list cell, through `Encoder.list.cdr`.
 
         Args:
         -   expr (VSA): A vector-symbol list cell.
-        -   eval_env (EvalEnvironment): The encoding environment.
+        -   _eval_env (EvalEnvironment): The encoding environment.
 
         Returns:
             The tail of the cell, dereferenced or cleaned up.
@@ -510,7 +510,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
         else:
             return self.evaluate(consequent, eval_env)
 
-    def quote(self, rand: V, eval_env: EvalEnvironment[V]) -> V:
+    def quote(self, rand: V, _eval_env: EvalEnvironment[V]) -> V:
         """A quotation, `list[datum]` once untagged, evaluates to its datum.
 
         `Encoder.encode_datum` writes a datum exactly as the value it stands for,
@@ -518,7 +518,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
 
         Args:
         -   rand (VSA): The untagged quotation.
-        -   eval_env (EvalEnvironment): The evaluation environment.
+        -   _eval_env (EvalEnvironment): The evaluation environment.
 
         Returns:
             The quoted datum, as a value.
@@ -702,7 +702,7 @@ class VSAInterpreter[V: VSA[Any]](Interpreter[syntax.Program, V]):
 
         return product
 
-    def list_div(self, x: V, y: V) -> V:
+    def list_div(self, _x: V, _y: V) -> V:
         """Peano division, which the list integer scheme does not have.
 
         Raises:

@@ -137,6 +137,60 @@ EXPECTED = {
         app(var("fib"), num(10)),
         app(var("fibiter"), num(50), num(0), num(1)),
     ),
+    # FizzBuzz without modulo or `<`: countdown counters for 3 and 5 reset at 1,
+    # quoted symbols for the words, and a list of results built with cons.
+    "fizzbuzz.lisp": (
+        Define(
+            "label",
+            fn(
+                "i fizz buzz",
+                If(
+                    var("fizz"),
+                    If(var("buzz"), Quote(Symbol("fizzbuzz")), Quote(Symbol("fizz"))),
+                    If(var("buzz"), Quote(Symbol("buzz")), var("i")),
+                ),
+            ),
+        ),
+        Define(
+            "countdown",
+            fn(
+                "k reset",
+                If(
+                    prim("eq?", var("k"), num(1)),
+                    var("reset"),
+                    prim("-", var("k"), num(1)),
+                ),
+            ),
+        ),
+        Define(
+            "fizzloop",
+            fn(
+                "i n f b",
+                If(
+                    prim("eq?", var("i"), prim("+", var("n"), num(1))),
+                    NIL,
+                    prim(
+                        "cons",
+                        app(
+                            var("label"),
+                            var("i"),
+                            prim("eq?", var("f"), num(1)),
+                            prim("eq?", var("b"), num(1)),
+                        ),
+                        app(
+                            var("fizzloop"),
+                            prim("+", var("i"), num(1)),
+                            var("n"),
+                            app(var("countdown"), var("f"), num(3)),
+                            app(var("countdown"), var("b"), num(5)),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        Define("fizzbuzz", fn("n", app(var("fizzloop"), num(1), var("n"), num(3), num(5)))),
+        app(var("fizzbuzz"), num(15)),
+    ),
     # List utilities from cons/car/cdr/nil. `null?` is a user function, so calls
     # to it are applications, not primitive calls.
     "lists.lisp": (

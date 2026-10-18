@@ -1,7 +1,7 @@
 """Abstract base class for all VSAs."""
 
 from abc import ABCMeta, abstractmethod
-from typing import ClassVar, Self
+from typing import ClassVar, Self, override
 
 import numpy as np
 import numpy.typing as npt
@@ -55,6 +55,7 @@ class VSA[T: np.generic](metaclass=ABCMeta):
         ...
 
     @abstractmethod
+    @override
     def __hash__(self) -> int: ...
 
     # The operations above are defined over raw arrays, so that an

@@ -1,6 +1,7 @@
 """Data produced by the parser: reader datums and the evaluated-subset AST."""
 
 from dataclasses import dataclass
+from typing import override
 
 # The reserved words, in the order their terminals appear in grammar.lark. A
 # WORD whose whole text is one of these is lexed as that keyword, so none of
@@ -26,8 +27,9 @@ CONSTANTS = ("#t", "#f")
 class Symbol(str):
     """A word, keyword, operator, `'` or `.` read as data."""
 
-    __slots__ = ()
+    __slots__ = ()  # pyright: ignore[reportUnannotatedClassAttribute]
 
+    @override
     def __repr__(self) -> str:
         return f"Symbol({str.__repr__(self)})"
 

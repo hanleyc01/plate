@@ -1,6 +1,6 @@
 import pytest
 
-from plate import build_parser
+from plate.cli import build_parser
 from plate.repl import CONTINUATION_PROMPT, VECTOR_SCHEMES, ReplState, run
 
 

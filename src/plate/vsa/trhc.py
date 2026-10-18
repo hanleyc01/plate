@@ -81,7 +81,9 @@ class TRHC(HRR):
         -   dim (int): The dimension of the base vectors.
         """
         rng = np.random.default_rng()
-        cls.basis = [cls.generate_base_vector(rng, mod, dim) for mod in cls.moduli]
+        cls.basis = [
+            cls.generate_base_vector(rng, mod, dim) for mod in cls.moduli
+        ]
 
     @staticmethod
     def _bind_power(vec: ArrayF64, num: int) -> ArrayF64:
@@ -129,9 +131,7 @@ class TRHC(HRR):
 
         if alternative_basis is not None and len(alternative_basis) == 0:
             raise ValueError("alternative_basis must not be empty")
-        elif alternative_basis is not None and isinstance(
-            alternative_basis[0], np.ndarray
-        ):
+        elif alternative_basis is not None:
             basis = alternative_basis
 
         if basis[0].shape[0] != dim:

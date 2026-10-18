@@ -1,7 +1,7 @@
 """Holographic Reduced Representations."""
 
 import math
-from typing import Literal, Self, cast, override
+from typing import Literal, Self, override
 
 import numpy as np
 import numpy.typing as npt
@@ -29,7 +29,7 @@ class HRR(VSA[np.float64]):
     """
 
     data: ArrayF64
-    dtype = np.float64
+    dtype = np.float64  # pyright: ignore[reportUnannotatedClassAttribute]
 
     def __init__(self, data: ArrayF64) -> None:
         self.data = data
@@ -119,7 +119,7 @@ class HRR(VSA[np.float64]):
             The circular convolution of `x` and `y`. Here, it is implemented
             through the fast Fourier transform.
         """
-        return cast(ArrayF64, ifft(fft(x) * fft(y)).real)
+        return ifft(fft(x) * fft(y)).real
 
     @override
     @staticmethod

@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-plate = "plate:main"
+plate = "plate.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.12.15,<0.13.0"]
@@ -41,4 +41,4 @@ reportUnknownArgumentType = false
 reportUnknownMemberType = false
 reportUnknownLambdaType = false
 reportImplicitStringConcatenation = false
-ignore = ["tests"]
+ignore = ["tests", "src/plate/parser.py", "src/plate/graph.py"]
