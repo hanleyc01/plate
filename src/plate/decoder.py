@@ -18,7 +18,9 @@ __all__ = ["DecodeError", "Decoder"]
 # tested against the classes of the union its `__value__` stands for. Both of
 # these are unions of plain classes, unlike `Form`, whose members are aliases.
 EXPRESSIONS: tuple[type[syntax.Expr], ...] = get_args(syntax.Expr.__value__)
-DEFINITIONS: tuple[type[syntax.Definition], ...] = get_args(syntax.Definition.__value__)
+DEFINITIONS: tuple[type[syntax.Definition], ...] = get_args(
+    syntax.Definition.__value__
+)
 
 # How far apart two residue encodings of the same number can be, given that
 # `TRHC.number` is deterministic: a recovered number either matches a residue
@@ -54,17 +56,21 @@ class Decoder[V: vsa.VSA[Any]]:
     encoder: Final[encoding.Encoder[V]]
 
     _names: list[str] = field(init=False, repr=False, default_factory=list)
-    _name_memory: Cleanup[Any] | None = field(init=False, repr=False, default=None)
+    _name_memory: Cleanup[Any] | None = field(
+        init=False, repr=False, default=None
+    )
     _integers: list[int] = field(init=False, repr=False, default_factory=list)
-    _integer_memory: Cleanup[Any] | None = field(init=False, repr=False, default=None)
-    _residues: np.ndarray[Any, Any] | None = field(init=False, repr=False, default=None)
+    _integer_memory: Cleanup[Any] | None = field(
+        init=False, repr=False, default=None
+    )
+    _residues: np.ndarray[Any, Any] | None = field(
+        init=False, repr=False, default=None
+    )
 
     @property
     def threshold(self) -> float:
         """How well a match must score to be believed."""
         return noise_threshold(self.encoder.dim)
-
-    # ================= Taking an encoding apart =================
 
     def strip(self, encoded: V, symbol: V) -> V:
         """Take a bundled part back off, leaving the rest of the bundle."""
@@ -204,7 +210,9 @@ class Decoder[V: vsa.VSA[Any]]:
 
         index, activation = found
 
-        return None if activation <= self.threshold else (rows[index], activation)
+        return (
+            None if activation <= self.threshold else (rows[index], activation)
+        )
 
     # ================= Atoms =================
 
@@ -258,7 +266,9 @@ class Decoder[V: vsa.VSA[Any]]:
     def _decode_residue(self, encoded: V) -> int:
         """Recover a number by finding its residue among all of them."""
         table = self._residue_table()
-        norms = np.linalg.norm(table, axis=1) * float(np.linalg.norm(encoded.data))
+        norms = np.linalg.norm(table, axis=1) * float(
+            np.linalg.norm(encoded.data)
+        )
         activations = np.divide(
             table @ encoded.data,
             norms,
@@ -339,16 +349,22 @@ class Decoder[V: vsa.VSA[Any]]:
             # list[name, value] + __define -> (define name value)
             case syntax.Define:
                 name, value = self.items(body, 2)
-                return syntax.Define(self.decode_name(name), self.expression(value))
+                return syntax.Define(
+                    self.decode_name(name), self.expression(value)
+                )
             # list[definition...] + __define_block -> (begin definition...)
             case syntax.DefineBlock:
-                definitions = tuple(self.definition(item) for item in self.items(body))
+                definitions = tuple(
+                    self.definition(item) for item in self.items(body)
+                )
                 return syntax.DefineBlock(definitions)
             # list[list[x y ...] + __parameters, body] + __lambda
             case syntax.Lambda:
                 marked, inner = self.items(body, 2)
                 names = self.strip(marked, self.encoder.symbols["__parameters"])
-                parameters = tuple(self.decode_name(name) for name in self.items(names))
+                parameters = tuple(
+                    self.decode_name(name) for name in self.items(names)
+                )
                 return syntax.Lambda(parameters, self.expression(inner))
             # list[test, consequent, alternative] + __if
             case syntax.If:
@@ -420,7 +436,9 @@ class Decoder[V: vsa.VSA[Any]]:
                     raise DecodeError("a nil that is not the empty list")
                 return ()
             case builtins.tuple:
-                return tuple(self.decode_datum(item) for item in self.items(body))
+                return tuple(
+                    self.decode_datum(item) for item in self.items(body)
+                )
             case _:
                 raise DecodeError(f"expected a datum, found {cls.__name__}")
 

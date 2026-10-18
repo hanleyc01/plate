@@ -314,27 +314,32 @@ def show(value: syntax.Datum | syntax.Lambda) -> str:
             return f"#<lambda ({' '.join(params)})>"
 
 
-def evaluate(source: str, state: ReplState) -> None:
+def evaluate(
+    source: str, state: ReplState, filename: str | None = None
+) -> bool:
     """Evaluate a program and print its value, or the error it raised.
+    Returns whether it was evaluated without error. A parse error is located
+    in `filename`, if one is given.
 
     A program whose last form is a definition prints nothing, as its value is
     always `nil`.
     """
     try:
-        program = parse(source)
+        program = parse(source, filename=filename)
         interpreter = state.get_interpreter()
         value = interpreter.eval(program)
-        if program.forms and isinstance(
+        if not program.forms or not isinstance(
             program.forms[-1], (syntax.Define, syntax.DefineBlock)
         ):
-            return
-        print(show(interpreter.decode(value)))
+            print(show(interpreter.decode(value)))
+        return True
     except (ParseError, InterpreterError) as e:
         print(e, file=sys.stderr)
     # Raised from below the interpreter: a negative Peano literal, a memory
     # too small for its contents, or a recursion too deep for Python.
     except (ValueError, RuntimeError, RecursionError) as e:
         print(f"error: {e}", file=sys.stderr)
+    return False
 
 
 def read_source() -> str:
@@ -367,4 +372,4 @@ def run(state: ReplState) -> None:
             except CommandError as e:
                 print(e, file=sys.stderr)
         else:
-            evaluate(source, state)
+            _ = evaluate(source, state)

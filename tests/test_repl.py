@@ -1,6 +1,6 @@
 import pytest
 
-from plate.cli import build_parser
+from plate.cli import build_parser, main
 from plate.repl import CONTINUATION_PROMPT, VECTOR_SCHEMES, ReplState, run
 
 
@@ -102,3 +102,55 @@ def test_cli_rejects_an_unknown_vector_scheme(capsys):
         _ = build_parser().parse_args(["-r", "-v", "bipolar"])
 
     assert "invalid choice: 'bipolar'" in capsys.readouterr().err
+
+
+def run_cli(monkeypatch, *argv: str) -> None:
+    monkeypatch.setattr("sys.argv", ["plate", *argv])
+    main()
+
+
+def test_cli_interprets_text(monkeypatch, capsys):
+    run_cli(monkeypatch, "-i", "(define x 2) (+ x 1)")
+    assert capsys.readouterr().out.strip() == "3"
+
+
+def test_cli_interpret_error_exits_nonzero(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exc:
+        run_cli(monkeypatch, "-i", "(+ 1")
+    assert exc.value.code == 1
+    assert capsys.readouterr().err
+
+
+def test_cli_interpret_rejects_a_file(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        run_cli(monkeypatch, "-i", "1", "prog.lisp")
+    assert "--interpret cannot be used with a file" in capsys.readouterr().err
+
+
+def test_cli_interpret_rejects_repl(monkeypatch, capsys):
+    with pytest.raises(SystemExit):
+        run_cli(monkeypatch, "-r", "-i", "1")
+    assert "--repl cannot be used with --interpret" in capsys.readouterr().err
+
+
+def test_cli_interprets_a_file(monkeypatch, capsys, tmp_path):
+    program = tmp_path / "prog.lisp"
+    program.write_text("(define x 2)\n(+ x 1)\n")
+    run_cli(monkeypatch, str(program))
+    assert capsys.readouterr().out.strip() == "3"
+
+
+def test_cli_file_parse_error_names_the_file(monkeypatch, capsys, tmp_path):
+    program = tmp_path / "bad.lisp"
+    program.write_text("(+ 1")
+    with pytest.raises(SystemExit) as exc:
+        run_cli(monkeypatch, str(program))
+    assert exc.value.code == 1
+    assert f"{program}:1:" in capsys.readouterr().err
+
+
+def test_cli_missing_file_is_an_error(monkeypatch, capsys, tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        run_cli(monkeypatch, str(tmp_path / "missing.lisp"))
+    assert exc.value.code == 2
+    assert "cannot read" in capsys.readouterr().err

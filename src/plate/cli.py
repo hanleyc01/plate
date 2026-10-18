@@ -1,4 +1,5 @@
 import argparse
+import sys
 from pathlib import Path
 
 from . import repl
@@ -64,19 +65,35 @@ def main() -> None:
         parser.print_usage()
         return
 
+    state = repl.ReplState(
+        integer_scheme=args.integer_scheme,
+        list_scheme=args.list_scheme,
+        vector_scheme=args.vector_scheme,
+    )
+
     if args.repl:
         if args.file is not None:
             parser.error("--repl cannot be used with a file")
-        repl.run(
-            repl.ReplState(
-                integer_scheme=args.integer_scheme,
-                list_scheme=args.list_scheme,
-                vector_scheme=args.vector_scheme,
-            )
-        )
+        if args.interpret is not None:
+            parser.error("--repl cannot be used with --interpret")
+        repl.run(state)
         return
 
-    print(args)
+    if args.interpret is not None:
+        if args.file is not None:
+            parser.error("--interpret cannot be used with a file")
+        if not repl.evaluate(args.interpret, state):
+            sys.exit(1)
+        return
+
+    file = args.file
+    assert file is not None  # checked at the top
+    try:
+        source = file.read_text()
+    except OSError as e:
+        parser.error(f"cannot read {file}: {e.strerror}")
+    if not repl.evaluate(source, state, filename=str(file)):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
