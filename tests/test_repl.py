@@ -26,6 +26,27 @@ def test_prints_the_value(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "3"
 
 
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("(or #f #f)", "#f"),
+        ("(or #f #t)", "#t"),
+        ("(or nil 1)", "#t"),
+        # Short-circuits: the unbound `y` is never evaluated.
+        ("(or #t y)", "#t"),
+        ("(not #f)", "#t"),
+        ("(not nil)", "#t"),
+        ("(not 0)", "#f"),
+        ("(not (or #f (not #t)))", "#t"),
+    ],
+)
+def test_or_and_not(monkeypatch, capsys, source, expected):
+    run_repl(monkeypatch, source)
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    assert captured.out.strip() == expected
+
+
 def test_unbalanced_input_continues_on_next_line(monkeypatch, capsys):
     prompts = run_repl(monkeypatch, "(define (f x)", "  (+ x 1))", "(f 2)")
     assert CONTINUATION_PROMPT in prompts

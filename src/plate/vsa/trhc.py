@@ -81,9 +81,7 @@ class TRHC(HRR):
         -   dim (int): The dimension of the base vectors.
         """
         rng = np.random.default_rng()
-        cls.basis = [
-            cls.generate_base_vector(rng, mod, dim) for mod in cls.moduli
-        ]
+        cls.basis = [cls.generate_base_vector(rng, mod, dim) for mod in cls.moduli]
 
     @staticmethod
     def _bind_power(vec: ArrayF64, num: int) -> ArrayF64:

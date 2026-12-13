@@ -1,11 +1,3 @@
-// plate grammar: one lexer shared by two start rules.
-//   reader  -> plain datums (s-expressions)
-//   program -> the evaluated subset
-//
-// Keyword terminals are named so the reader can keep them (a reference by
-// name stays in the tree); the evaluated rules write them as string literals,
-// which lark filters out of the tree.
-
 // ================= Lexical grammar =================
 
 DEFINE: "define"
@@ -83,8 +75,8 @@ program: form*
 
 formals: WORD+
 
-_unary_prim: CAR | CDR | ATOM | INTP
-_binary_prim: CONS | EQ | AND | OPERATOR
+_unary_prim: CAR | CDR | ATOM | INTP | NOT
+_binary_prim: CONS | EQ | AND | OR | OPERATOR
 
 // A quasiquote template is data, except that `,e` / `(unquote e)` marks an
 // expression to evaluate. `unquote` and `quasiquote` can't be plain atoms here,

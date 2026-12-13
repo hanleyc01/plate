@@ -188,7 +188,9 @@ EXPECTED = {
                 ),
             ),
         ),
-        Define("fizzbuzz", fn("n", app(var("fizzloop"), num(1), var("n"), num(3), num(5)))),
+        Define(
+            "fizzbuzz", fn("n", app(var("fizzloop"), num(1), var("n"), num(3), num(5)))
+        ),
         app(var("fizzbuzz"), num(15)),
     ),
     # List utilities from cons/car/cdr/nil. `null?` is a user function, so calls

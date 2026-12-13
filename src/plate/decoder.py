@@ -181,12 +181,7 @@ class Decoder[V: vsa.VSA[Any]]:
         return self._integer_memory, self._integers
 
     def _residue_table(self) -> np.ndarray[Any, Any]:
-        """Every residue encoding, as a matrix, built once when first needed.
-
-        A residue encoding repeats every `RESIDUE_PERIOD`, so the whole space
-        fits in one matrix. It is what lets a number the encoder never drew —
-        the result of residue arithmetic — still be read back.
-        """
+        """Every residue encoding, as a matrix, built once when first needed."""
         if self._residues is None:
             self._residues = np.stack(
                 [
@@ -329,8 +324,6 @@ class Decoder[V: vsa.VSA[Any]]:
         cls = self.node_class(encoded)
         body = self.untag(encoded, cls)
 
-        # A dotted name is a value pattern, so each arm tests the class
-        # itself rather than an instance of it.
         match cls:
             # encode_integer(n) + __integer -> n
             case syntax.Integer:

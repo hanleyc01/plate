@@ -103,9 +103,7 @@ class CommandError(Exception):
 
 def _choose[T: str](args: list[str], choices: tuple[T, ...], command: str) -> T:
     if len(args) != 1 or args[0] not in choices:
-        raise CommandError(
-            f"usage: {COMMAND_PREFIX}{command} {'|'.join(choices)}"
-        )
+        raise CommandError(f"usage: {COMMAND_PREFIX}{command} {'|'.join(choices)}")
     return next(choice for choice in choices if choice == args[0])
 
 
@@ -182,9 +180,7 @@ def cmd_dim(state: ReplState, args: list[str]) -> None:
         state.reset()
 
 
-def _graph(
-    state: ReplState, args: list[str], command: str, value: bool
-) -> None:
+def _graph(state: ReplState, args: list[str], command: str, value: bool) -> None:
     """Trace a program, or the value it evaluates to, and open the drawing."""
     if not args:
         raise CommandError(f"usage: {COMMAND_PREFIX}{command} EXPR")
@@ -193,13 +189,9 @@ def _graph(
         program = parse(source)
         interpreter = state.get_interpreter()
         encoded = (
-            interpreter.eval(program)
-            if value
-            else interpreter.encoder.encode(program)
+            interpreter.eval(program) if value else interpreter.encoder.encode(program)
         )
-        trace = Tracer(interpreter.encoder).trace(
-            encoded, interpreter.env.define_mem
-        )
+        trace = Tracer(interpreter.encoder).trace(encoded, interpreter.env.define_mem)
     except (ParseError, InterpreterError) as e:
         raise CommandError(str(e)) from e
     except (ValueError, RuntimeError, RecursionError) as e:
@@ -227,9 +219,7 @@ def cmd_env(state: ReplState, args: list[str]) -> None:
     if args:
         raise CommandError(f"usage: {COMMAND_PREFIX}env")
     interpreter = state.get_interpreter()
-    trace = Tracer(interpreter.encoder).trace_environment(
-        interpreter.env.define_mem
-    )
+    trace = Tracer(interpreter.encoder).trace_environment(interpreter.env.define_mem)
     _open(trace, "the environment")
 
 
@@ -314,9 +304,7 @@ def show(value: syntax.Datum | syntax.Lambda) -> str:
             return f"#<lambda ({' '.join(params)})>"
 
 
-def evaluate(
-    source: str, state: ReplState, filename: str | None = None
-) -> bool:
+def evaluate(source: str, state: ReplState, filename: str | None = None) -> bool:
     """Evaluate a program and print its value, or the error it raised.
     Returns whether it was evaluated without error. A parse error is located
     in `filename`, if one is given.
